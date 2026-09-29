@@ -14,14 +14,19 @@ type DistributedFile struct {
 }
 
 func main() {
-	var filename string = "/home/thetruekingofwaffles/Documents/Your_Programs_Mason/go_programs/pandoria/cmd/Karl_Marx.jpg"
+	test_chunking_concat()
+}
+
+//Make it an official testing function eventually
+func test_chunking_concat() {
+	var filename string = "cmd/Karl_Marx.jpg"
 
 	file, err := os.ReadFile(filename)
 	if err != nil {
 
 		//panic("Paniced for aforementioned reason")
 		//ultimate = errors.New("File couldn't be read")
-		fmt.Println("File coudln't be read")
+		panic("File coudln't be read")
 	} else {
 		x := mib_chunker(file)
 		y := mib_concat(x)
@@ -40,14 +45,6 @@ func main() {
 		fmt.Println("It worked")
 	}
 
-}
-
-func test_algorithm() {
-	var elements []int = []int{0, 1, 2, 3, 4, 5, 6, 7, 8}
-	lenn := len(elements)
-	if len(elements)%2 != 0 {
-		elements = append(elements, lenn)
-	}
 }
 
 // add an error state as well
