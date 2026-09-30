@@ -15,7 +15,7 @@ import (
 func main() {
 
 	//placeholding text
-	var filename string = "cmd/test_assets/Karl_Marx.jpg"
+	var filename string = "cmd/chunking/Karl_Marx.jpg"
 	file, err := os.ReadFile(filename)
 	if err != nil {
 

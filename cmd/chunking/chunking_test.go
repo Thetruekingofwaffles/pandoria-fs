@@ -5,44 +5,25 @@ import (
 	"testing"
 
 	"github.com/Thetruekingofwaffles/pandoria/cmd/chunking"
-	"github.com/stretchr/testify"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	//"errors"
 )
 
-
-
-
-
-//Make it an official testing function eventually
-func Test_chunking_concat(t *testing.T) {
-	var filename string = "cmd/test_assets/Karl_Marx.jpg"
+// Make it an official testing function eventually
+func Test_chunking(t *testing.T) {
+	const filename string = "/home/thetruekingofwaffles/Documents/Your_Programs_Mason/go_programs/pandoria/cmd/chunking/test_assets/Karl_Marx.jpg"
 
 	file, err := os.ReadFile(filename)
-	if err != nil {
+	require.NoError(t, err, "Failed to open file {}", err)
 
-		//panic("Paniced for aforementioned reason")
-		//ultimate = errors.New("File couldn't be read")
-		panic("File coudln't be read")
-	} else {
-		x := chunking.Mib_chunker(file)
-		y := chunking.Mib_concat(x)
+	x := chunking.Mib_chunker(file)
+	y := chunking.Mib_concat(x)
 
-		for byte := range file {
-			var og_file uint8 = file[byte]
-			var new_file uint8 = y[byte]
+	assert.Equal(t, file, y, "Chunking and concatanation failed")
 
-			if og_file != new_file {
-				panic("The file's aren't equivalnent\nMake this a test later")
-			}
-			//fmt.Println(og_file)
-			//fmt.Println(new_file)
-		}
-		err := os.WriteFile("cmd/test_assets/new_Karl_marx.jpg", y, 0644)
-		if err != nil {
-			panic("Failed to write file")
-		}
-		//fmt.Println("It worked")
-	}
-	
+	error := os.WriteFile("/home/thetruekingofwaffles/Documents/Your_Programs_Mason/go_programs/pandoria/cmd/chunking/test_assets/new_Karl_Marx.jpg", y, 0644)
+	require.NoError(t, error, "Failed to write file")
+	//fmt.Println("It worked")
+
 }
