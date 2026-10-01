@@ -1,31 +1,27 @@
 package chunking
 
-import (
-	//"fmt"
-	//"os"
-	//"testing"
-	//"github.com/stretchr/testify/assert"
-	//"errors"
-)
-
+//"fmt"
+//"os"
+//"testing"
+//"github.com/stretchr/testify/assert"
+//"errors"
+//"github.com/cbergoon/merkletree"
 
 type DistributedFile struct {
-	//tree placeholder
-	bytes  []uint8
+	//tree Record
+	bytes  []byte
 	slices uint
 }
 
-
-
 // add an error state as well
 // consider making it a byte based method to parallel the concat
-func Mib_chunker(file []byte) [][]uint8 {
+func Mib_chunker(file []byte) [][]byte {
 	//var ultimate error
 
 	var filelength int = len(file)
 	var pre_chunks int = filelength/1048576 - 1 // -1 for 0 based indexing
 
-	chunks := [][]uint8{}
+	chunks := [][]byte{}
 	for i := range pre_chunks {
 		var mib_end int = (i+1)*1048576 - 1
 		var mib_start int = i * 1048576
@@ -41,8 +37,8 @@ func Mib_chunker(file []byte) [][]uint8 {
 	return chunks
 }
 
-func Mib_concat(chunks [][]uint8) []uint8 {
-	return_me := []uint8{}
+func Mib_concat(chunks [][]byte) []byte {
+	return_me := []byte{}
 	//loops over the array of slices and the bytes inside
 	for i, slice := range chunks {
 		//byte index
@@ -52,5 +48,9 @@ func Mib_concat(chunks [][]uint8) []uint8 {
 		//return_me = append(return_me, [i]chunks[])
 	}
 	return return_me
+
+}
+
+func trees(bytes [][]byte) {
 
 }

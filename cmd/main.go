@@ -15,8 +15,9 @@ import (
 func main() {
 
 	//placeholding text
-	var filename string = "cmd/test_assets/Karl_Marx.jpg"
+	var filename string = "cmd/test_assets/Big Buck Bunny.mp4"
 	file, err := os.ReadFile(filename)
+	fmt.Println("It went")
 	if err != nil {
 
 		//panic("Paniced for aforementioned reason")
@@ -24,7 +25,13 @@ func main() {
 		panic("File coudln't be read")
 	}
 	chunky := chunking.Mib_chunker(file)
-	fmt.Println(chunky)
+	fmt.Println("Chunker")
+
+
+	for i := range chunky {
+		fmt.Println(chunky[i])
+	}
+	
 	
 
 
