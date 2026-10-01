@@ -12,7 +12,7 @@ import (
 
 // Make it an official testing function eventually
 func Test_chunking(t *testing.T) {
-	const filename string = "/home/thetruekingofwaffles/Documents/Your_Programs_Mason/go_programs/pandoria/cmd/chunking/test_assets/Karl_Marx.jpg"
+	const filename string = "pandoria/cmd/test_assets/Karl_Marx.jpg" //works with full path not with relative?
 
 	file, err := os.ReadFile(filename)
 	require.NoError(t, err, "Failed to open file {}", err)
@@ -22,8 +22,8 @@ func Test_chunking(t *testing.T) {
 
 	assert.Equal(t, file, y, "Chunking and concatanation failed")
 
-	error := os.WriteFile("/home/thetruekingofwaffles/Documents/Your_Programs_Mason/go_programs/pandoria/cmd/chunking/test_assets/new_Karl_Marx.jpg", y, 0644)
-	require.NoError(t, error, "Failed to write file")
+	//error := os.WriteFile("pandoria/cmd/test_assets/new_Karl_Marx.jpg", y, 0644) //works with full path not with relative
+	//require.NoError(t, error, "Failed to write file")
 	//fmt.Println("It worked")
 
 }
