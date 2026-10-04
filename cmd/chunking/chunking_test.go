@@ -18,7 +18,7 @@ func Test_chunking(t *testing.T) {
 	require.NoError(t, err, "Failed to open file {}", err)
 
 	x := chunking.Mib_chunker(file)
-	y := chunking.Mib_concat(x)
+	y := chunking.Mib_concat(chunking.Chunk{x})
 
 	assert.Equal(t, file, y, "Chunking and concatanation failed")
 
@@ -35,7 +35,7 @@ func Test_chunking2(t *testing.T) {
 	require.NoError(t, err, "Failed to open file {}", err)
 
 	x := chunking.Mib_chunker(file)
-	y := chunking.Mib_concat(x)
+	y := chunking.Mib_concat(chunking.Chunk{x})
 
 	assert.Equal(t, file, y, "Chunking and concatanation failed")
 
