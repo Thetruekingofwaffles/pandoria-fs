@@ -24,9 +24,17 @@ type Content interface {
 //They are ordered, you will make a method to
 // order them based on index
 type Chunk struct {
-	digest64 string
+	//digest64 string
 	payload []payload
 }
+
+//Use the index on the payloads to sort them
+//Useful for reassembling a file from fragments
+func (e Chunk) sort() {
+	//var sort_map [payload]int = 
+}
+
+
 func (e Chunk) returnPayload() []payload {
 	return e.payload
 }
@@ -54,8 +62,11 @@ func Mib_chunker(file []byte) []payload {
 
 	var filelength int = len(file)
 	var pre_chunks int = filelength/1048576 - 1 // -1 for 0 based indexing
+	var initial_alloc = filelength / 1048576
+	
+	var chunks []payload = make([]payload, initial_alloc, initial_alloc + 1)
 
-	chunks := []payload{}
+	
 	for i := range pre_chunks {
 		var mib_end int = (i+1)*1048576 - 1
 		var mib_start int = i * 1048576
@@ -77,9 +88,9 @@ func Mib_chunker(file []byte) []payload {
 //iterate over the payloads
 // You will need more checks and error varients here
 func Mib_concat(chunks Chunk) []byte {
-	return_me := []byte{}
+	
 	var payloads []payload = chunks.returnPayload() 
-
+	var return_me []byte = make([]byte, len(payloads))
 	
 	//loops over the array of slices and the bytes inside
 	for i := range payloads {
