@@ -6,5 +6,7 @@ require github.com/stretchr/testify v1.12.1 // direct
 
 require (
 	github.com/cbergoon/merkletree v0.5.0 // indirect
+	github.com/klauspost/cpuid/v2 v2.0.9 // indirect
 	go.yaml.in/yaml/v3 v3.0.5 // indirect
+	lukechampine.com/blake3 v1.4.1 // indirect
 )

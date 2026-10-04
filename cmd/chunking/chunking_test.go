@@ -7,14 +7,13 @@ import (
 	"github.com/Thetruekingofwaffles/pandoria/cmd/chunking"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	
 	//"errors"
 )
 
 // Make it an official testing function eventually
 func Test_chunking(t *testing.T) {
 	const filename string = "/home/thetruekingofwaffles/Documents/Your_Programs_Mason/go_programs/pandoria_chunker/cmd/test_assets/Karl_Marx.jpg" //works with full path not with relative?
-	
+
 	file, err := os.ReadFile(filename)
 	require.NoError(t, err, "Failed to open file {}", err)
 
@@ -31,7 +30,7 @@ func Test_chunking(t *testing.T) {
 
 func Test_chunking2(t *testing.T) {
 	const filename string = "/home/thetruekingofwaffles/Documents/Your_Programs_Mason/go_programs/pandoria_chunker/cmd/test_assets/Big Buck Bunny.mp4" //works with full path not with relative?
-	
+
 	file, err := os.ReadFile(filename)
 	require.NoError(t, err, "Failed to open file {}", err)
 
