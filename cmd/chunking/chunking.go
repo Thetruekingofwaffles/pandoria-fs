@@ -28,10 +28,14 @@ const header_filename string = "header.json"
 // You can use String if you're serializing it into a human readable format like JSON
 type header struct {
 	Filename string
+	
 	Version string
-	Total_chunks uint64 // 8 bytes 0-7
-	Chunk_size uint64
+	
+	Total_chunks uint64 // 8 bytes 0-7 <- unnecessary now, the max amount of chunks in this version will always be 8192
+
+	// Size of final chunk
 	Straggler_size uint64
+	
 	Merkleproofs string
 }
 
@@ -49,7 +53,7 @@ type payload struct {
 	Hash [hash_length]byte //always should have a length of 44
 
 	// Always 1 MiB(1048576 bytes) or less, the final one will be the most inconsistent
-	// 48 - 1048623
+	// 52 - 1048623
 	Bytes [mib]byte // the payload to be concatenated 
 	
 }
