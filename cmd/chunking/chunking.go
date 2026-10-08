@@ -1,86 +1,72 @@
 package chunking
 
-type DistributedFile struct {
-	//tree Record
-	bytes  [][]byte
-	slices uint
-}
+import (
+	"os"
+	"fs"
+	"bufio"
+)
 
-type Content interface {
-	CalculateHash() ([][]byte, error)
-}
+// Size of a Megabyte
+const mib uint32 = 1048576
 
-// A collection of all the individual payloads
-// They are ordered, you will make a method to
-// order them based on index
-type Chunk struct {
-	//digest64 string
-	Payload []payload
-}
+// Size of Blake3 256 hash encoded into Base64
+// 44 Charscters all ASCII url valid
+const hash_length uint8 = 44
 
-// Use the index on the payloads to sort them
-// Useful for reassembling a file from fragments
-func (e Chunk) sort() {
-	//var sort_map [payload]int =
+// You want to set an upper file limit so you can do a different algorithm
+// for large files later (Set it to a set amount of GB)
+// Current Maximum is 8 GiB, but is literally sleeping for a full 16
+const max_file_size uint64 = (1024 * 1024 * 1024) * 8 // + 8
+
+// Change this when significant changes happen
+const version string = "0.0.1"
+const header_filename string = "header.json" 
+
+
+// needs less padding and stuff
+// Consider doing Json, it'll just be read normally and be treated normal
+// You can use String if you're serializing it into a human readable format like JSON
+type header struct {
+	Filename string
+	Version string
+	Total_chunks uint64 // 8 bytes 0-7
+	Chunk_size uint64
+	Straggler_size uint64
+	Merkleproofs string
 }
 
 
 // Chunk of an original file that's labeled
+// Validate the hash against the bytes
+// You will pad TF outta this bitch and make it constanr
 type payload struct {
-	index int    //The index, meant to be sortable
-	Bytes []byte //the payload to be concatenated
+	// 0-7, no offset
+	// The index meant to be sortable
+	Index uint64 //The index, meant to be sortable
+
+	// Hashes the bytes below, generated at the same time
+	// 8 - 51
+	Hash [hash_length]byte //always should have a length of 44
+
+	// Always 1 MiB(1048576 bytes) or less, the final one will be the most inconsistent
+	// 48 - 1048623
+	Bytes [mib]byte // the payload to be concatenated 
+	
 }
 
-
-
-// add an error state as well
-// consider making it a byte based method to parallel the concat
-// Chunks the bytes into payload structs
-func Mib_chunker(file []byte) []payload {
-	//var ultimate error
-	var filelength int = len(file)
-	var pre_chunks int = filelength/1048576 - 1 // -1 for 0 based indexing
-	var initial_alloc = filelength / 1048576
-
-	var chunks []payload = make([]payload, initial_alloc, initial_alloc+1)
-
-	for i := range pre_chunks {
-		var mib_end int = (i+1)*1048576 - 1
-		var mib_start int = i * 1048576
-
-		chunks[i] = payload{i, file[mib_start:mib_end]}
+// Open the file then stream it into segments of a buffer
+func File_chunker(path string) error{
+	file, err := os.Open("path")
+	defer file.Close()
+	
+	if (err != nil) {
+		return err
 	}
+	
 
-	var remainder int = filelength - pre_chunks
-	if remainder != 0 {
-		strangler := len(chunks) * 1048576 //- 1 //for 0 indexing or not since you want one over actually
-		var index int = len(chunks) //+ 1    //literally just for stuct
 
-		chunks = append(chunks, payload{index, file[strangler:filelength]})
-	}
-	return chunks
+	return err // will add more specific return when finished
 }
 
-// iterate over the payloads
-// You will need more checks and error varients here
-func Mib_concat(chunks Chunk) []byte {
-	var payloads []payload = chunks.Payload
-	var return_me []byte = make([]byte, len(payloads)*1048576)
-	var true_index = 0;
-	//loops over the array of slices and the bytes inside
-	for i := range payloads {
-		//bytes := chunks.payload[i].bytes
-		var append_me []byte = payloads[i].Bytes
 
-		for bytes := range append_me {
-			return_me[true_index] = append_me[bytes]
-			true_index += 1
-		}
-	}
-	return return_me
 
-}
-
-func hash_slice([][]byte) {
-
-}

@@ -22,9 +22,9 @@ func Test_chunking(t *testing.T) {
 
 	assert.Equal(t, file, y, "Chunking and concatanation failed")
 
-	//error := os.WriteFile("pandoria/cmd/test_assets/new_Karl_Marx.jpg", y, 0644) //works with full path not with relative
-	//require.NoError(t, error, "Failed to write file")
-	//fmt.Println("It worked")
+	// error := os.WriteFile("pandoria/cmd/test_assets/new_Karl_Marx.jpg", y, 0644) //works with full path not with relative
+	// require.NoError(t, error, "Failed to write file")
+	// fmt.Println("It worked")
 
 }
 
@@ -39,8 +39,8 @@ func Test_chunking2(t *testing.T) {
 
 	assert.Equal(t, file, y, "Chunking and concatanation failed")
 
-	//error := os.WriteFile("pandoria/cmd/test_assets/new_Karl_Marx.jpg", y, 0644) //works with full path not with relative
-	//require.NoError(t, error, "Failed to write file")
-	//fmt.Println("It worked")
+	// error := os.WriteFile("pandoria/cmd/test_assets/new_Karl_Marx.jpg", y, 0644) //works with full path not with relative
+	// require.NoError(t, error, "Failed to write file")
+	// fmt.Println("It worked")
 
 }
