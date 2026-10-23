@@ -6,7 +6,7 @@ import (
 	"encoding/binary"
 	"path/filepath"
 
-	"github.com/cbergoon/merkletree"
+	mt "github.com/cbergoon/merkletree"
 	toml "github.com/pelletier/go-toml/v2"
 
 	//"strings"
@@ -23,7 +23,7 @@ const mib uint32 = 1048576
 
 // Size of Blake3 256 hash encoded into Base64
 // 44 Charscters all ASCII url valid
-const hash_length uint8 = 44
+const hash_length uint8 = 43
 
 // You want to set an upper file limit so you can do a different algorithm
 // for large files later (Set it to a set amount of GB)
@@ -77,6 +77,20 @@ type payload struct {
 	Bytes [mib]byte // the payload to be concatenated
 }
 
+// Should be impossible to fail
+// If it fails be concerned
+func (payload payload) CalculateHash() ([]byte, error) {
+	// An error should be genuinely impossible
+	// Consider blanking out the unnecessary error fields, scrutinize the code
+	decode, _ := b64.RawURLEncoding.DecodeString(string(payload.Hash[:]))
+
+	return decode, nil
+}
+
+func (payload payload) Equals(other mt.Content) (bool, error) {
+
+}
+
 // Write Payload into storage
 func (e *payload) ToBytes(dir string) error {
 	return_buffer := make([]byte, 1048624)
@@ -105,7 +119,7 @@ func File_chunker(path string) error {
 	}
 
 	buffer := make([]byte, mib)
-	hashes := []merkletree.Content{}
+	hashes := []mt.Content{}
 	var lingering uint64 = 0
 
 	var index uint64 = 0
@@ -123,7 +137,7 @@ func File_chunker(path string) error {
 
 		// Directory name means a lot fix this
 		write_error := payload.ToBytes(temp_dir)
-
+		hashes = append(hashes, payload)
 		///Analyze this
 		if uint32(len(payload.Bytes)) != mib {
 			lingering = uint64(len(payload.Bytes))
@@ -160,8 +174,8 @@ func make_payload(index *uint64, load *[mib]byte) payload {
 
 	blake_hash := blake3.Sum256(load[:])
 
-	encoded_hash := []byte(b64.URLEncoding.EncodeToString(blake_hash[:]))
+	encoded_hash := []byte(b64.RawURLEncoding.EncodeToString(blake_hash[:]))
 
-	save_me := payload{*index, [44]byte(encoded_hash), *load}
+	save_me := payload{*index, [hash_length]byte(encoded_hash), *load}
 	return save_me
 }

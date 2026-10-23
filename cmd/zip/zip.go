@@ -18,7 +18,7 @@ import (
 type PandoriaFile struct {
 	filename string
 }
-func (e *PandoriaFile) () {
+func (e *PandoriaFile) ReadChunk() {
 	
 }
 
