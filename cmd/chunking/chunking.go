@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"path/filepath"
 
+	"github.com/cbergoon/merkletree"
 	mt "github.com/cbergoon/merkletree"
 	toml "github.com/pelletier/go-toml/v2"
 
@@ -14,8 +15,9 @@ import (
 	"math/rand"
 	"os"
 
+	"errors"
+
 	blake3 "lukechampine.com/blake3"
-	//"errors"
 )
 
 // Size of a Megabyte
@@ -47,6 +49,7 @@ type header struct {
 	// Size of final chunk
 	Straggler_size uint64 `toml:"last_chunk" comment:"I tell the parser where the last chunk is don't edit me"`
 
+	//base 64 encoded byte array of the tree
 	Merkleproofs string `toml:"merkle_proofs" comment:"I make sure no one diddled your chunks, don't touch me plz :("`
 }
 
@@ -87,8 +90,13 @@ func (payload payload) CalculateHash() ([]byte, error) {
 	return decode, nil
 }
 
-func (payload payload) Equals(other mt.Content) (bool, error) {
+func (dpayload payload) Equals(other mt.Content) (bool, error) {
+	otherpayload, ok := other.(payload)
+	if ok != true {
+		return false, errors.New("Not a Payload")
+	}
 
+	return dpayload.Hash == otherpayload.Hash, nil
 }
 
 // Write Payload into storage
@@ -112,14 +120,16 @@ func File_chunker(path string) error {
 	//max is 10 chars
 	var temp_dir = ".pandoria/tmp/" + string(rand.Int31())
 	file, err := os.Open(path)
-	defer file.Close()
-
 	if err != nil {
 		return err
 	}
+	defer file.Close()
 
 	buffer := make([]byte, mib)
+
+	//will build the tree
 	hashes := []mt.Content{}
+
 	var lingering uint64 = 0
 
 	var index uint64 = 0
@@ -152,7 +162,19 @@ func File_chunker(path string) error {
 
 	//total_bytes := mib * (index - 1) + lingering
 
-	var header header = header{filepath.Base(path), version, (index + 1), lingering, "Merkle_placeholder"}
+	tree, merkleerr := merkletree.NewTreeWithOptions(hashes, merkletree.WithRFC6962())
+	mroot := tree.MerkleRoot()
+
+	if merkleerr != nil {
+		return errors.New("Merkle tree failed to be created")
+	}
+
+	wrap_me, encode_err := tree_encoder(tree)
+	if encode_err != nil {
+		return errors.New("Failed to encode tree")
+	}
+
+	var header header = header{filepath.Base(path), version, (index + 1), lingering, wrap_me}
 	header_error := header.TOMLFY(temp_dir)
 
 	if header_error != nil {
@@ -178,4 +200,27 @@ func make_payload(index *uint64, load *[mib]byte) payload {
 
 	save_me := payload{*index, [hash_length]byte(encoded_hash), *load}
 	return save_me
+}
+
+func tree_encoder(tree *mt.MerkleTree) (string, error) {
+	bytebuffer := make([]byte, 32)
+	buffer := bytes.NewBuffer(bytebuffer)
+	var error error = binary.Write(buffer, binary.LittleEndian, tree)
+
+	if error != nil {
+		return "", error
+	}
+
+	return b64.RawURLEncoding.EncodeToString(buffer.Bytes()[:]), nil
+
+}
+
+func tree_decoder(tree string) ([]byte, error){
+	var array []byte = []byte{1, 2, 3} // placeholder
+	
+	data, err := b64.RawURLEncoding.DecodeString(tree)
+	if err != nil {
+		return array, errors.New("Failed to decode string")
+	}
+	return data, nil
 }
