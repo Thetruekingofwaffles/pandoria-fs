@@ -27,7 +27,7 @@ func (e *PandoriaFile) ReadChunk() {
 
 // You should submit a Filename that includes both the Roothash and Merkle Proof
 // returns an error
-func pandoria_zipper(path string, multihash string) error {
+func Pandoria_zipper(path string, multihash string) error {
 	all_errors := []error{}
 	var zip_err error = nil
 	var container = multihash + ".pandoria"

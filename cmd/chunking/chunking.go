@@ -14,9 +14,10 @@ import (
 	"io"
 	"math/rand"
 	"os"
-
+	mh "github.com/multiformats/go-multihash"
+	mb "github.com/multiformats/go-multibase"
 	"errors"
-
+	zip "github.com/Thetruekingofwaffles/pandoria/cmd/zip"
 	blake3 "lukechampine.com/blake3"
 )
 
@@ -40,7 +41,6 @@ const header_filename string = "header.json"
 // Consider doing Json, it'll just be read normally and be treated normal
 // You can use String if you're serializing it into a human readable format like JSON
 type header struct {
-	Filename string `toml:"filename" comment:"Under no circumstances should this be altered ever. Consider using a symlink to the file over the FUSE mount over ever changing this value"`
 
 	Version string `toml:"version" comment:"Don't edit me"`
 
@@ -53,6 +53,25 @@ type header struct {
 	Merkleproofs string `toml:"merkle_proofs" comment:"I make sure no one diddled your chunks, don't touch me plz :("`
 }
 
+// Just holds the filename
+// Can change without effecting hash, sanitize it before ever using it
+type filename struct {
+	Filename string
+}
+
+// Swap to Json after upgrading distro
+func (f *filename) TOMLFY(pathdir string) error {
+	write_me, toml_err := toml.Marshal(f)
+	if toml_err != nil {
+		return toml_err
+	}
+
+	write_error := os.WriteFile(pathdir+"filename", write_me, 0644)
+	return write_error
+}
+
+
+// swap to Json after upgrading distro
 func (e *header) TOMLFY(pathdir string) error {
 	write_me, toml_err := toml.Marshal(e)
 	if toml_err != nil {
@@ -121,10 +140,18 @@ func File_chunker(path string) error {
 	var temp_dir = ".pandoria/tmp/" + string(rand.Int31())
 	file, err := os.Open(path)
 	if err != nil {
-		return err
+		return errors.New("Failed to open file for chunking")
 	}
 	defer file.Close()
+	var filename filename = filename{filepath.Base(path)}
 
+	name_err := filename.TOMLFY(temp_dir)
+	if name_err != nil {
+		return errors.New("Failed to save filename") 
+	}
+
+
+	
 	buffer := make([]byte, mib)
 
 	//will build the tree
@@ -154,7 +181,7 @@ func File_chunker(path string) error {
 		}
 
 		if write_error != nil {
-			return write_error
+			return errors.New("Failed to write Payload chunk")
 		}
 
 		index++ //most volatile part of function
@@ -163,7 +190,7 @@ func File_chunker(path string) error {
 	//total_bytes := mib * (index - 1) + lingering
 
 	tree, merkleerr := merkletree.NewTreeWithOptions(hashes, merkletree.WithRFC6962())
-	mroot := tree.MerkleRoot()
+	//mroot := tree.MerkleRoot()
 
 	if merkleerr != nil {
 		return errors.New("Merkle tree failed to be created")
@@ -174,20 +201,28 @@ func File_chunker(path string) error {
 		return errors.New("Failed to encode tree")
 	}
 
-	var header header = header{filepath.Base(path), version, (index + 1), lingering, wrap_me}
+	
+	var header header = header{version, (index + 1), lingering, wrap_me}
 	header_error := header.TOMLFY(temp_dir)
 
 	if header_error != nil {
-		return header_error
+		return errors.New("Failed to write header file")
+	}
+	header_bytes, _ := os.ReadFile(temp_dir + "header")
+
+	// this error shouldn't be possible from the direct hash
+	multibase, _ := multihash_encode(header_bytes)
+
+
+	var zip_err error = zip.Pandoria_zipper(temp_dir, multibase)
+	if zip_err != nil {
+		return errors.New("Failed to Zip files")
 	}
 
-	// Add some Zipping and you're good
-	//
-	delete_error := os.RemoveAll(temp_dir)
+	
+	defer os.RemoveAll(temp_dir)
 
-	if delete_error != nil {
-		return err
-	}
+
 
 	return err // will add more specific return when finished
 }
@@ -223,4 +258,19 @@ func tree_decoder(tree string) ([]byte, error){
 		return array, errors.New("Failed to decode string")
 	}
 	return data, nil
+}
+
+func multihash_encode(bytes []byte) (string, error) {
+	multihash, err := mh.Encode(bytes, mh.BLAKE3)
+	if err != nil { 
+		return "(make([]byte, 30))", errors.New("Failed to create multihash")
+	}
+
+	multibase, b_err := mb.Encode(mb.Base64url, multihash)
+
+	if b_err != nil {
+		return "", errors.New("String failed to base encoded somehow?")
+	}
+	return multibase, nil
+	
 }
