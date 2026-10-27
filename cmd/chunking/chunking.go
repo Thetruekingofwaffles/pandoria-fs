@@ -11,13 +11,14 @@ import (
 	toml "github.com/pelletier/go-toml/v2"
 
 	//"strings"
+	"errors"
 	"io"
 	"math/rand"
 	"os"
-	mh "github.com/multiformats/go-multihash"
-	mb "github.com/multiformats/go-multibase"
-	"errors"
+
 	zip "github.com/Thetruekingofwaffles/pandoria/cmd/zip"
+	mb "github.com/multiformats/go-multibase"
+	mh "github.com/multiformats/go-multihash"
 	blake3 "lukechampine.com/blake3"
 )
 
@@ -41,7 +42,6 @@ const header_filename string = "header.json"
 // Consider doing Json, it'll just be read normally and be treated normal
 // You can use String if you're serializing it into a human readable format like JSON
 type header struct {
-
 	Version string `toml:"version" comment:"Don't edit me"`
 
 	Total_chunks uint64 `toml:"total_chunks" comment:"I determine the ammount of chunks, don't edit me"` // 8 bytes 0-7 <- unnecessary now, the max amount of chunks in this version will always be 8192 <=
@@ -70,7 +70,6 @@ func (f *filename) TOMLFY(pathdir string) error {
 	return write_error
 }
 
-
 // swap to Json after upgrading distro
 func (e *header) TOMLFY(pathdir string) error {
 	write_me, toml_err := toml.Marshal(e)
@@ -91,12 +90,14 @@ type payload struct {
 	Index uint64 //The index, meant to be sortable
 
 	// Hashes the bytes below, generated at the same time
-	// 8 - 51
-	Hash [hash_length]byte //always should have a length of 44
+	// Should always be 32bits encoded to 43 raw url base64 characters
+	// 8 - 50
+	Hash [hash_length]byte //always should have a length of 43?
 
 	// Always 1 MiB(1048576 bytes) or less, the final one will be the most inconsistent
-	// 52 - 1048623
+	// 51 - 1048626
 	Bytes [mib]byte // the payload to be concatenated
+	//_ [56]byte 
 }
 
 // Should be impossible to fail
@@ -147,11 +148,9 @@ func File_chunker(path string) error {
 
 	name_err := filename.TOMLFY(temp_dir)
 	if name_err != nil {
-		return errors.New("Failed to save filename") 
+		return errors.New("Failed to save filename")
 	}
 
-
-	
 	buffer := make([]byte, mib)
 
 	//will build the tree
@@ -201,7 +200,6 @@ func File_chunker(path string) error {
 		return errors.New("Failed to encode tree")
 	}
 
-	
 	var header header = header{version, (index + 1), lingering, wrap_me}
 	header_error := header.TOMLFY(temp_dir)
 
@@ -213,16 +211,12 @@ func File_chunker(path string) error {
 	// this error shouldn't be possible from the direct hash
 	multibase, _ := multihash_encode(header_bytes)
 
-
 	var zip_err error = zip.Pandoria_zipper(temp_dir, multibase)
 	if zip_err != nil {
 		return errors.New("Failed to Zip files")
 	}
 
-	
 	defer os.RemoveAll(temp_dir)
-
-
 
 	return err // will add more specific return when finished
 }
@@ -250,9 +244,9 @@ func tree_encoder(tree *mt.MerkleTree) (string, error) {
 
 }
 
-func tree_decoder(tree string) ([]byte, error){
+func tree_decoder(tree string) ([]byte, error) {
 	var array []byte = []byte{1, 2, 3} // placeholder
-	
+
 	data, err := b64.RawURLEncoding.DecodeString(tree)
 	if err != nil {
 		return array, errors.New("Failed to decode string")
@@ -262,7 +256,7 @@ func tree_decoder(tree string) ([]byte, error){
 
 func multihash_encode(bytes []byte) (string, error) {
 	multihash, err := mh.Encode(bytes, mh.BLAKE3)
-	if err != nil { 
+	if err != nil {
 		return "(make([]byte, 30))", errors.New("Failed to create multihash")
 	}
 
@@ -272,5 +266,5 @@ func multihash_encode(bytes []byte) (string, error) {
 		return "", errors.New("String failed to base encoded somehow?")
 	}
 	return multibase, nil
-	
+
 }

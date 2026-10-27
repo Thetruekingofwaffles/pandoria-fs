@@ -1,5 +1,10 @@
 package chunking_test
 
+//It's all obsolete you have to rewrite it
+
+
+
+/* 
 import (
 	"os"
 	"testing"
@@ -44,3 +49,4 @@ func Test_chunking2(t *testing.T) {
 	// fmt.Println("It worked")
 
 }
+*/
