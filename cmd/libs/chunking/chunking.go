@@ -5,7 +5,7 @@ import (
 	b64 "encoding/base64"
 	"encoding/binary"
 	"path/filepath"
-
+	
 	"github.com/cbergoon/merkletree"
 	mt "github.com/cbergoon/merkletree"
 	toml "github.com/pelletier/go-toml/v2"
@@ -16,10 +16,14 @@ import (
 	"math/rand"
 	"os"
 
-	zip "github.com/Thetruekingofwaffles/pandoria/cmd/zip"
+	
 	mb "github.com/multiformats/go-multibase"
 	mh "github.com/multiformats/go-multihash"
 	blake3 "lukechampine.com/blake3"
+
+	zip "archive/zip"
+	"github.com/klauspost/compress/zstd"
+	fs "io/fs"
 )
 
 // Size of a Megabyte
@@ -41,7 +45,7 @@ const header_filename string = "header.json"
 // needs less padding and stuff
 // Consider doing Json, it'll just be read normally and be treated normal
 // You can use String if you're serializing it into a human readable format like JSON
-type header struct {
+type Header struct {
 	Version string `toml:"version" comment:"Don't edit me"`
 
 	Total_chunks uint64 `toml:"total_chunks" comment:"I determine the ammount of chunks, don't edit me"` // 8 bytes 0-7 <- unnecessary now, the max amount of chunks in this version will always be 8192 <=
@@ -55,6 +59,7 @@ type header struct {
 
 // Just holds the filename
 // Can change without effecting hash, sanitize it before ever using it
+// Is obsolete, decouple filename completely use a sqlite database
 type filename struct {
 	Filename string
 }
@@ -71,7 +76,7 @@ func (f *filename) TOMLFY(pathdir string) error {
 }
 
 // swap to Json after upgrading distro
-func (e *header) TOMLFY(pathdir string) error {
+func (e *Header) TOMLFY(pathdir string) error {
 	write_me, toml_err := toml.Marshal(e)
 	if toml_err != nil {
 		return toml_err
@@ -97,7 +102,7 @@ type payload struct {
 	// Always 1 MiB(1048576 bytes) or less, the final one will be the most inconsistent
 	// 51 - 1048626
 	Bytes [mib]byte // the payload to be concatenated
-	//_ [56]byte 
+	//the rest of the bytes are padding 
 }
 
 // Should be impossible to fail
@@ -138,7 +143,7 @@ func (e *payload) ToBytes(dir string) error {
 // Conisder making an error varient that just encapsulates all of the lesser Errors with a message maybe
 func File_chunker(path string) error {
 	//max is 10 chars
-	var temp_dir = ".pandoria/tmp/" + string(rand.Int31())
+	var temp_dir = "./.pandoria/tmp/" + string(rand.Int31())
 	file, err := os.Open(path)
 	if err != nil {
 		return errors.New("Failed to open file for chunking")
@@ -200,7 +205,7 @@ func File_chunker(path string) error {
 		return errors.New("Failed to encode tree")
 	}
 
-	var header header = header{version, (index + 1), lingering, wrap_me}
+	var header Header = Header{version, (index + 1), lingering, wrap_me}
 	header_error := header.TOMLFY(temp_dir)
 
 	if header_error != nil {
@@ -211,7 +216,7 @@ func File_chunker(path string) error {
 	// this error shouldn't be possible from the direct hash
 	multibase, _ := multihash_encode(header_bytes)
 
-	var zip_err error = zip.Pandoria_zipper(temp_dir, multibase)
+	var zip_err error = Pandoria_zipper(temp_dir, multibase)
 	if zip_err != nil {
 		return errors.New("Failed to Zip files")
 	}
@@ -267,4 +272,67 @@ func multihash_encode(bytes []byte) (string, error) {
 	}
 	return multibase, nil
 
+}
+
+
+
+func Pandoria_zipper(path string, multihash string) error {
+	all_errors := []error{}
+	var zip_err error = nil
+	var container = multihash + ".pandoria"
+	file := os.NewFile(1, container)
+
+	compress := zstd.ZipCompressor(zstd.WithWindowSize(1<<20), zstd.WithEncoderCRC(false))
+	//decompress := zstd.ZipDecompressor()
+
+	zip_writer := zip.NewWriter(file)
+	zip_writer.RegisterCompressor(zstd.ZipMethodWinZip, compress)
+
+	// Very powerful and good actually, you can mount to virtually anything with this
+	// Even FUSE and network drives and shit
+	filesystem := os.DirFS("./")
+
+	files, err := fs.ReadDir(filesystem, path)
+	if err != nil {
+		zip_err = errors.New("Zipper failed to Read tmp directory.\n")
+		return zip_err
+	}
+
+	for _, v := range files {
+		var filename string = v.Name()
+		loop_err := loop_zip(*zip_writer, &filename, file)
+		all_errors = append(all_errors, loop_err)
+	}
+
+	var final_return error = errors.Join(all_errors...)
+	return final_return
+}
+
+// Hanldes the Zipping of each individual file in the temp directory
+func loop_zip(zip_writer zip.Writer, filename *string, write_me *os.File) error{
+	var return_me error = nil
+	write_me, opn_err := os.OpenFile(*filename, os.O_RDONLY, 0)
+
+
+	if opn_err != nil {
+		return_me = errors.New("Failed to open file")
+		return return_me
+	}
+	w, header_err := zip_writer.CreateHeader(&zip.FileHeader{
+		Name:   *filename,
+		Method: zstd.ZipMethodWinZip,
+	})
+
+	if header_err == nil {
+		_, cpy_err := io.Copy(w, write_me)
+		if cpy_err != nil {
+			return_me = errors.New("Failed to copy files")
+			return return_me
+		}
+	} else {
+		return_me = errors.New("Failed to Zip files?")
+		return return_me
+	}
+
+	return return_me
 }
