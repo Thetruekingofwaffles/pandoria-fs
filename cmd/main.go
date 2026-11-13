@@ -14,7 +14,9 @@ import (
 	"log"
 	"net/http"
 	"syscall"
+)
 
+import (
 	"github.com/hanwen/go-fuse/v2/fs"
 	"github.com/hanwen/go-fuse/v2/fuse"
 )
@@ -43,6 +45,30 @@ func (r *FileRoot) Getattr(ctx context.Context, fh fs.FileHandle, out *fuse.Attr
 
 var _ = (fs.NodeGetattrer)((*FileRoot)(nil))
 var _ = (fs.NodeOnAdder)((*FileRoot)(nil))
+
+// Should start the fuse server, you may move this into a seperate module if it overcomplicates
+// Will likely take a context and a channel
+func fuse_server() {
+	debug := flag.Bool("debug", false, "print debug data")
+	flag.Parse()
+	if len(flag.Args()) < 1 {
+		log.Fatal("Usage:\n hello MOUNTPOINT")
+	}
+	opts := &fs.Options{}
+	opts.Debug = *debug
+	server, err := fs.Mount(flag.Arg(0), &FileRoot{}, opts)
+	if err != nil {
+		log.Fatalf("Mount fail %v\n", err)
+	}
+	server.Wait()
+
+	// Doesn't work you have to handle the OS signal
+	defer server.Unmount()
+}
+
+
+
+
 
 // You're going to run a FUSE mount, Peer to Peer Client, and a a webserver that replies to Signal interrupts and requests
 func main() {
@@ -135,22 +161,4 @@ func handleSettings(w http.ResponseWriter, r *http.Request) {
 
 
 
-// Should start the fuse server, you may move this into a seperate module if it overcomplicates
-// Will likely take a context and a channel
-func fuse_server() {
-	debug := flag.Bool("debug", false, "print debug data")
-	flag.Parse()
-	if len(flag.Args()) < 1 {
-		log.Fatal("Usage:\n hello MOUNTPOINT")
-	}
-	opts := &fs.Options{}
-	opts.Debug = *debug
-	server, err := fs.Mount(flag.Arg(0), &FileRoot{}, opts)
-	if err != nil {
-		log.Fatalf("Mount fail %v\n", err)
-	}
-	server.Wait()
 
-	// Doesn't work you have to handle the OS signal
-	defer server.Unmount()
-}
