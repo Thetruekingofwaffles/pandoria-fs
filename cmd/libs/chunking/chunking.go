@@ -7,6 +7,7 @@ import (
 	b64 "encoding/base64"
 	"encoding/binary"
 	"fmt"
+
 	//"path/filepath"
 
 	"github.com/cbergoon/merkletree"
@@ -86,7 +87,7 @@ func (f *filename) TOMLFY(pathdir string) error {
 func (e *Header) JSONFY() ([]byte, error) {
 	write_me, error := json.Marshal(e)
 	if error != nil {
-		return []byte{0,0,0}, error
+		return []byte{0, 0, 0}, error
 	}
 	return write_me, error
 }
@@ -107,7 +108,7 @@ type payload struct {
 	// Always 1 MiB(1048576 bytes) or less, the final one will be the most inconsistent
 	// 51 - 1048626
 	Bytes [mib]byte // the payload to be concatenated
-	//the rest of the bytes are padding 
+	//the rest of the bytes are padding
 }
 
 // Should be impossible to fail
@@ -132,7 +133,7 @@ func (dpayload payload) Equals(other mt.Content) (bool, error) {
 // Compress payload and write
 func (p *payload) ToZip(zipp *zip.Writer) error {
 	name := string(p.Index)
-	
+
 	return_buffer := make([]byte, 1048626)
 	filled := bytes.NewBuffer(return_buffer)
 
@@ -149,8 +150,8 @@ func (p *payload) ToZip(zipp *zip.Writer) error {
 	if error != nil {
 		return error
 	}
-	w.Write(return_buffer)
-	
+	_, error = w.Write(return_buffer)
+
 	if error != nil {
 		return error
 	}
@@ -158,15 +159,11 @@ func (p *payload) ToZip(zipp *zip.Writer) error {
 	return nil
 }
 
-
-
-
-
 // only applies to <= 1 MiB
-func Baby_payload(w http.ResponseWriter, r *http.Request){
-	r.Body = http.MaxBytesReader(w, r.Body, 1 << 20)
+func Baby_payload(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
 	error := r.ParseMultipartForm(1 << 20)
-	buf := make([]byte, 1 << 20)
+	buf := make([]byte, 1<<20)
 	if error != nil {
 		http.Error(w, "File too big\n", http.StatusBadRequest)
 		return
@@ -180,13 +177,13 @@ func Baby_payload(w http.ResponseWriter, r *http.Request){
 		return
 	}
 	file.Read(buf)
-	
+
 	sha3_256_hash := sha3.Sum256(buf)
 
 	encoded_hash, _ := multihash.Encode(sha3_256_hash[:], multihash.SHA3_256)
 	filename, _ := multibase.Encode(mb.Base64url, encoded_hash)
-	
-	os.WriteFile(filename, buf, 0644 )
+
+	os.WriteFile(filename, buf, 0644)
 	fmt.Fprintf(w, `
 		File transferred sucessfuly	`)
 }
@@ -240,110 +237,111 @@ func multihash_encode(bytes []byte) (string, error) {
 
 }
 
-
-
-
-
-
-
 // curl --request HOSTFILE localhost:8080/pandoria
 // or -X
 // for files under a 1 MiB this is redundant, use another algorithm nigga, just a simple hash should suffice
-func Large_file_maker(w http.ResponseWriter, r *http.Request){
+func Large_file_maker(w http.ResponseWriter, r *http.Request) {
 	var error error
-	file := os.NewFile(1, ("./.pandoria/tmp/" + string(rand.Int31())) + ".pandoria")
+	file := os.NewFile(1, ("./.pandoria/tmp/"+string(rand.Int31()))+".pandoria")
 	zipp := zip.NewWriter(file)
 	compress := zstd.ZipCompressor(zstd.WithWindowSize(1<<20), zstd.WithEncoderCRC(false))
 	zipp.RegisterCompressor(zstd.ZipMethodWinZip, compress)
 
 	r.Body = http.MaxBytesReader(w, r.Body, 8<<30)
 	reader, error := r.MultipartReader()
-	
+
 	if error != nil {
-		http_err_gen(w, error); return
+		http_err_gen(w, error)
+		return
 	}
 	var index uint64
 	var lingering uint64
-	buf := make([]byte, 1 << 20)
+	buf := make([]byte, 1<<20)
 	hashes := []mt.Content{}
-	for  {
+	for {
 		chunk_me, error := reader.NextPart()
 		if error != nil {
 			if error == io.EOF {
 				lingering = uint64(len(buf))
 				break
 			} else {
-				http_err_gen(w, error); return
+				http_err_gen(w, error)
+				return
 			}
 		}
 		chunk_me.Read(buf)
 		zip_me := make_payload(&index, [mib]byte(buf[0:mib]))
 		error = zip_me.ToZip(zipp)
-		
+
 		if error != nil {
-			http_err_gen(w, error); return
+			http_err_gen(w, error)
+			return
 		}
 		hashes = append(hashes, zip_me)
-		
+
 		index++
 	}
 	tree, error := merkletree.NewTreeWithOptions(hashes, merkletree.WithRFC6962())
 	//mroot := tree.MerkleRoot()
 
 	if error != nil {
-		http_err_gen(w, errors.New("Merkle tree failed to be created")); return  
+		http_err_gen(w, errors.New("Merkle tree failed to be created"))
+		return
 	}
 
 	wrap_tree, error := tree_encoder(tree)
 	if error != nil {
-		http_err_gen(w, errors.New("Failed to encode tree")); return
+		http_err_gen(w, errors.New("Failed to encode tree"))
+		return
 	}
 
 	var header Header = Header{version, (index + 1), lingering, wrap_tree}
-	
+
 	jsonn, error := header.JSONFY()
 
 	if error != nil {
-		http_err_gen(w, errors.New("Failed to write header file")); return
+		http_err_gen(w, errors.New("Failed to write header file"))
+		return
 	}
 
 	header_zip, error := zipp.CreateHeader(&zip.FileHeader{
 		Name:   "header",
 		Method: zip.Store,
 	})
-	
+
 	if error != nil {
-		http_err_gen(w, error); return
+		http_err_gen(w, error)
+		return
 	}
-	header_zip.Write(jsonn)
-	
+	_, error = header_zip.Write(jsonn)
+
 	if error != nil {
-		http_err_gen(w, error); return
+		http_err_gen(w, error)
+		return
 	}
 
 	blake_hash := blake3.Sum256(jsonn)
-	
+
 	hashy, _ := multihash.Encode(blake_hash[:], multihash.BLAKE3)
 	final, error := multibase.Encode(mb.Base64url, hashy)
 
 	if error != nil {
-		http_err_gen(w, error); return
+		http_err_gen(w, error)
+		return
 	}
 
-	
-	error = os.Rename(file.Name(), "./.pandoria/files/" + final)
+	error = os.Rename(file.Name(), "./.pandoria/files/"+final)
 	// or just error the result is the same atp but for security do the other
 	if error != nil {
-		
+
 	}
 
 	fmt.Fprintf(w, `
 		File transferred sucessfuly	`)
-	
+
 }
 
-
-func http_err_gen(w http.ResponseWriter, error error){
+func http_err_gen(w http.ResponseWriter, error error) {
 	http.Error(
 		w,
 		error.Error(),
