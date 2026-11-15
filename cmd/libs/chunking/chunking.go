@@ -2,28 +2,35 @@ package chunking
 
 import (
 	"bytes"
+	//"crypto/sha256"
+	"crypto/sha3"
 	b64 "encoding/base64"
 	"encoding/binary"
-	"path/filepath"
-	
+	"fmt"
+	//"path/filepath"
+
 	"github.com/cbergoon/merkletree"
 	mt "github.com/cbergoon/merkletree"
 	toml "github.com/pelletier/go-toml/v2"
 
 	//"strings"
+	"encoding/json/v2"
 	"errors"
 	"io"
 	"math/rand"
-	"os"
 	"net/http"
-	"encoding/json/v2"
+	"os"
+
+	"github.com/multiformats/go-multibase"
 	mb "github.com/multiformats/go-multibase"
+	"github.com/multiformats/go-multihash"
 	mh "github.com/multiformats/go-multihash"
 	blake3 "lukechampine.com/blake3"
 
 	zip "archive/zip"
+	//fs "io/fs"
+
 	"github.com/klauspost/compress/zstd"
-	fs "io/fs"
 )
 
 // Size of a Megabyte
@@ -151,93 +158,40 @@ func (p *payload) ToZip(zipp *zip.Writer) error {
 	return nil
 }
 
-// Open the file then stream it into segments of a buffer
-// Conisder making an error varient that just encapsulates all of the lesser Errors with a message maybe
-func File_chunker(path string) error {
-	//max is 10 chars
-	var temp_dir = "./.pandoria/tmp/" + string(rand.Int31())
-	file, err := os.Open(path)
-	if err != nil {
-		return errors.New("Failed to open file for chunking")
+
+
+
+
+// only applies to <= 1 MiB
+func Baby_payload(w http.ResponseWriter, r *http.Request){
+	r.Body = http.MaxBytesReader(w, r.Body, 1 << 20)
+	error := r.ParseMultipartForm(1 << 20)
+	buf := make([]byte, 1 << 20)
+	if error != nil {
+		http.Error(w, "File too big\n", http.StatusBadRequest)
+		return
 	}
-	defer file.Close()
-	var filename filename = filename{filepath.Base(path)}
+	defer r.MultipartForm.RemoveAll()
 
-	name_err := filename.TOMLFY(temp_dir)
-	if name_err != nil {
-		return errors.New("Failed to save filename")
+	// blank for now may be different with a Table relevant
+	file, _, error := r.FormFile("media")
+	if error != nil {
+		http.Error(w, error.Error(), http.StatusBadRequest)
+		return
 	}
+	file.Read(buf)
+	
+	sha3_256_hash := sha3.Sum256(buf)
 
-	buffer := make([]byte, mib)
-
-	//will build the tree
-	hashes := []mt.Content{}
-
-	var lingering uint64 = 0
-
-	var index uint64 = 0
-	for {
-		megabyte, err := file.Read(buffer)
-		if err != nil {
-			if err == io.EOF {
-				break
-			}
-		} else {
-			return err
-		}
-		chunk := [mib]byte(buffer[0:megabyte])
-		payload := make_payload(&index, chunk)
-
-		// Directory name means a lot fix this
-		write_error := payload.ToBytes(temp_dir)
-		hashes = append(hashes, payload)
-		///Analyze this
-		if uint32(len(payload.Bytes)) != mib {
-			lingering = uint64(len(payload.Bytes))
-		}
-
-		if write_error != nil {
-			return errors.New("Failed to write Payload chunk")
-		}
-
-		index++ //most volatile part of function
-	}
-
-	//total_bytes := mib * (index - 1) + lingering
-
-	tree, merkleerr := merkletree.NewTreeWithOptions(hashes, merkletree.WithRFC6962())
-	//mroot := tree.MerkleRoot()
-
-	if merkleerr != nil {
-		return errors.New("Merkle tree failed to be created")
-	}
-
-	wrap_me, encode_err := tree_encoder(tree)
-	if encode_err != nil {
-		return errors.New("Failed to encode tree")
-	}
-
-	var header Header = Header{version, (index + 1), lingering, wrap_me}
-	header_error := header.TOMLFY(temp_dir)
-
-	if header_error != nil {
-		return errors.New("Failed to write header file")
-	}
-	header_bytes, _ := os.ReadFile(temp_dir + "header")
-
-	// this error shouldn't be possible from the direct hash
-	multibase, _ := multihash_encode(header_bytes)
-
-	var zip_err error = Pandoria_zipper(temp_dir, multibase)
-	if zip_err != nil {
-		return errors.New("Failed to Zip files")
-	}
-
-	defer os.RemoveAll(temp_dir)
-
-	return err // will add more specific return when finished
+	encoded_hash, _ := multihash.Encode(sha3_256_hash[:], multihash.SHA3_256)
+	filename, _ := multibase.Encode(mb.Base64url, encoded_hash)
+	
+	os.WriteFile(filename, buf, 0644 )
+	fmt.Fprintf(w, `
+		File transferred sucessfuly	`)
 }
 
+// make a standard interface eventually ts isn't sustainable I think
 func make_payload(index *uint64, load [mib]byte) payload {
 
 	blake_hash := blake3.Sum256(load[:])
@@ -288,74 +242,16 @@ func multihash_encode(bytes []byte) (string, error) {
 
 
 
-func Pandoria_zipper(path string, multihash string) error {
-	all_errors := []error{}
-	var zip_err error = nil
-	var container = multihash + ".pandoria"
-	file := os.NewFile(1, container)
 
-	compress := zstd.ZipCompressor(zstd.WithWindowSize(1<<20), zstd.WithEncoderCRC(false))
-	//decompress := zstd.ZipDecompressor()
-
-	zip_writer := zip.NewWriter(file)
-	zip_writer.RegisterCompressor(zstd.ZipMethodWinZip, compress)
-
-	// Very powerful and good actually, you can mount to virtually anything with this
-	// Even FUSE and network drives and shit
-	filesystem := os.DirFS("./")
-
-	files, err := fs.ReadDir(filesystem, path)
-	if err != nil {
-		zip_err = errors.New("Zipper failed to Read tmp directory.\n")
-		return zip_err
-	}
-
-	for _, v := range files {
-		var filename string = v.Name()
-		loop_err := loop_zip(*zip_writer, &filename, file)
-		all_errors = append(all_errors, loop_err)
-	}
-
-	var final_return error = errors.Join(all_errors...)
-	return final_return
-}
-
-// Hanldes the Zipping of each individual file in the temp directory
-func loop_zip(zip_writer zip.Writer, filename *string, write_me *os.File) error{
-	var return_me error = nil
-	write_me, opn_err := os.OpenFile(*filename, os.O_RDONLY, 0)
-
-
-	if opn_err != nil {
-		return_me = errors.New("Failed to open file")
-		return return_me
-	}
-	w, header_err := zip_writer.CreateHeader(&zip.FileHeader{
-		Name:   *filename,
-		Method: zstd.ZipMethodWinZip,
-	})
-
-	if header_err == nil {
-		_, cpy_err := io.Copy(w, write_me)
-		if cpy_err != nil {
-			return_me = errors.New("Failed to copy files")
-			return return_me
-		}
-	} else {
-		return_me = errors.New("Failed to Zip files?")
-		return return_me
-	}
-
-	return return_me
-}
 
 
 
 // curl --request HOSTFILE localhost:8080/pandoria
 // or -X
-func PandoriaFileMaker(w http.ResponseWriter, r *http.Request) error{
+// for files under a 1 MiB this is redundant, use another algorithm nigga, just a simple hash should suffice
+func Large_file_maker(w http.ResponseWriter, r *http.Request){
 	var error error
-	file := os.NewFile(1, ("./.pandoria/tmp/" + string(rand.Int31())))
+	file := os.NewFile(1, ("./.pandoria/tmp/" + string(rand.Int31())) + ".pandoria")
 	zipp := zip.NewWriter(file)
 	compress := zstd.ZipCompressor(zstd.WithWindowSize(1<<20), zstd.WithEncoderCRC(false))
 	zipp.RegisterCompressor(zstd.ZipMethodWinZip, compress)
@@ -364,7 +260,7 @@ func PandoriaFileMaker(w http.ResponseWriter, r *http.Request) error{
 	reader, error := r.MultipartReader()
 	
 	if error != nil {
-		return error
+		http_err_gen(w, error); return
 	}
 	var index uint64
 	var lingering uint64
@@ -377,7 +273,7 @@ func PandoriaFileMaker(w http.ResponseWriter, r *http.Request) error{
 				lingering = uint64(len(buf))
 				break
 			} else {
-				return error
+				http_err_gen(w, error); return
 			}
 		}
 		chunk_me.Read(buf)
@@ -385,7 +281,7 @@ func PandoriaFileMaker(w http.ResponseWriter, r *http.Request) error{
 		error = zip_me.ToZip(zipp)
 		
 		if error != nil {
-			return error
+			http_err_gen(w, error); return
 		}
 		hashes = append(hashes, zip_me)
 		
@@ -395,35 +291,62 @@ func PandoriaFileMaker(w http.ResponseWriter, r *http.Request) error{
 	//mroot := tree.MerkleRoot()
 
 	if error != nil {
-		return errors.New("Merkle tree failed to be created")
+		http_err_gen(w, errors.New("Merkle tree failed to be created")); return  
 	}
 
-	wrap_me, error := tree_encoder(tree)
+	wrap_tree, error := tree_encoder(tree)
 	if error != nil {
-		return errors.New("Failed to encode tree")
+		http_err_gen(w, errors.New("Failed to encode tree")); return
 	}
 
-	var header Header = Header{version, (index + 1), lingering, wrap_me}
-	json, error := header.JSONFY()
+	var header Header = Header{version, (index + 1), lingering, wrap_tree}
+	
+	jsonn, error := header.JSONFY()
 
 	if error != nil {
-		return errors.New("Failed to write header file")
+		http_err_gen(w, errors.New("Failed to write header file")); return
 	}
 
 	header_zip, error := zipp.CreateHeader(&zip.FileHeader{
 		Name:   "header",
-		Method: zstd.ZipMethodWinZip,
+		Method: zip.Store,
 	})
 	
 	if error != nil {
-		return error
+		http_err_gen(w, error); return
 	}
-	header_zip.Write(json)
+	header_zip.Write(jsonn)
 	
 	if error != nil {
-		return error
+		http_err_gen(w, error); return
 	}
 
+	blake_hash := blake3.Sum256(jsonn)
+	
+	hashy, _ := multihash.Encode(blake_hash[:], multihash.BLAKE3)
+	final, error := multibase.Encode(mb.Base64url, hashy)
+
+	if error != nil {
+		http_err_gen(w, error); return
+	}
+
+	
+	error = os.Rename(file.Name(), "./.pandoria/files/" + final)
 	// or just error the result is the same atp but for security do the other
-	return nil
+	if error != nil {
+		
+	}
+
+	fmt.Fprintf(w, `
+		File transferred sucessfuly	`)
+	
+}
+
+
+func http_err_gen(w http.ResponseWriter, error error){
+	http.Error(
+		w,
+		error.Error(),
+		http.StatusBadRequest,
+	)
 }

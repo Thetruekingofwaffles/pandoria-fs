@@ -14,6 +14,7 @@ import (
 	"log"
 	"net/http"
 	"syscall"
+	"github.com/Thetruekingofwaffles/pandoria/cmd/libs/chunking"
 )
 
 import (
@@ -61,7 +62,6 @@ func fuse_server() {
 		log.Fatalf("Mount fail %v\n", err)
 	}
 	server.Wait()
-
 	// Doesn't work you have to handle the OS signal
 	defer server.Unmount()
 }
@@ -75,6 +75,10 @@ func main() {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/", handleRoot)
 	mux.HandleFunc("/pandoria", handlePandoria)
+	mux.HandleFunc("POST /pandoria/large/{filename}", chunking.Baby_payload)
+	mux.HandleFunc("POST /pandoria/small/{filename}", chunking.Large_file_maker)
+
+	
 	mux.HandleFunc("/settings", handleSettings)
 	fmt.Println("Server listening to 8080")
 	http.ListenAndServe("127.0.0.1:8080", mux)
@@ -97,6 +101,7 @@ func handleRoot(w http.ResponseWriter, r *http.Request) {
 		`)
 }
 
+// Help Function
 func handlePandoria(w http.ResponseWriter, r *http.Request) {
 
 	fmt.Fprintf(w, `
@@ -111,7 +116,7 @@ func handlePandoria(w http.ResponseWriter, r *http.Request) {
 					meaning you can request a file and as long as the hash matches (for the foreseeable future until the current hashing algorith is broken)
 					any verified file is mapped consistently to a link. It allows zero trust file sharing. The argument it takes is literally just the URL.
 
-				HOSTFILE: 
+				POST: 
 					It allows you as an individual to provide content to the network, it automatically favorites the content so it won't be auto deleted,
 					and allows it to be accessed by other people. By seeding a file you allow the network to access a file. Every file has a consistent address so if a file is deleted
 					and returned to the network it has the same address. You send a payload to the server, it's chunked into an immutable Pandoria file, and it is sitting on the 
@@ -151,6 +156,16 @@ func handlePandoria(w http.ResponseWriter, r *http.Request) {
 		`)
 }
 
+
+
+
+
+
+
+
+
+
+// A help function
 func handleSettings(w http.ResponseWriter, r *http.Request) {
 
 	fmt.Fprintf(w, `
