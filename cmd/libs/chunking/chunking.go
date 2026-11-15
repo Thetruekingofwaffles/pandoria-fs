@@ -15,8 +15,8 @@ import (
 	"io"
 	"math/rand"
 	"os"
-
-	
+	"net/http"
+	"encoding/json/v2"
 	mb "github.com/multiformats/go-multibase"
 	mh "github.com/multiformats/go-multihash"
 	blake3 "lukechampine.com/blake3"
@@ -76,14 +76,12 @@ func (f *filename) TOMLFY(pathdir string) error {
 }
 
 // swap to Json after upgrading distro
-func (e *Header) TOMLFY(pathdir string) error {
-	write_me, toml_err := toml.Marshal(e)
-	if toml_err != nil {
-		return toml_err
+func (e *Header) JSONFY() ([]byte, error) {
+	write_me, error := json.Marshal(e)
+	if error != nil {
+		return []byte{0,0,0}, error
 	}
-
-	write_error := os.WriteFile(pathdir+"header", write_me, 0644)
-	return write_error
+	return write_me, error
 }
 
 // Chunk of an original file that's labeled
@@ -124,19 +122,33 @@ func (dpayload payload) Equals(other mt.Content) (bool, error) {
 	return dpayload.Hash == otherpayload.Hash, nil
 }
 
-// Write Payload into storage
-func (e *payload) ToBytes(dir string) error {
-	return_buffer := make([]byte, 1048624)
-	x := bytes.NewBuffer(return_buffer)
+// Compress payload and write
+func (p *payload) ToZip(zipp *zip.Writer) error {
+	name := string(p.Index)
+	
+	return_buffer := make([]byte, 1048626)
+	filled := bytes.NewBuffer(return_buffer)
 
-	error := binary.Write(x, binary.LittleEndian, e)
+	error := binary.Write(filled, binary.LittleEndian, p)
 	if error != nil {
 		return error
 	}
-	// saved as singular numbbers
-	write_error := os.WriteFile((dir + string(e.Index)), return_buffer, 0644)
 
-	return write_error
+	w, error := zipp.CreateHeader(&zip.FileHeader{
+		Name:   name,
+		Method: zstd.ZipMethodWinZip,
+	})
+
+	if error != nil {
+		return error
+	}
+	w.Write(return_buffer)
+	
+	if error != nil {
+		return error
+	}
+
+	return nil
 }
 
 // Open the file then stream it into segments of a buffer
@@ -174,7 +186,7 @@ func File_chunker(path string) error {
 			return err
 		}
 		chunk := [mib]byte(buffer[0:megabyte])
-		payload := make_payload(&index, &chunk)
+		payload := make_payload(&index, chunk)
 
 		// Directory name means a lot fix this
 		write_error := payload.ToBytes(temp_dir)
@@ -226,13 +238,13 @@ func File_chunker(path string) error {
 	return err // will add more specific return when finished
 }
 
-func make_payload(index *uint64, load *[mib]byte) payload {
+func make_payload(index *uint64, load [mib]byte) payload {
 
 	blake_hash := blake3.Sum256(load[:])
 
 	encoded_hash := []byte(b64.RawURLEncoding.EncodeToString(blake_hash[:]))
 
-	save_me := payload{*index, [hash_length]byte(encoded_hash), *load}
+	save_me := payload{*index, [hash_length]byte(encoded_hash), load}
 	return save_me
 }
 
@@ -335,4 +347,83 @@ func loop_zip(zip_writer zip.Writer, filename *string, write_me *os.File) error{
 	}
 
 	return return_me
+}
+
+
+
+// curl --request HOSTFILE localhost:8080/pandoria
+// or -X
+func PandoriaFileMaker(w http.ResponseWriter, r *http.Request) error{
+	var error error
+	file := os.NewFile(1, ("./.pandoria/tmp/" + string(rand.Int31())))
+	zipp := zip.NewWriter(file)
+	compress := zstd.ZipCompressor(zstd.WithWindowSize(1<<20), zstd.WithEncoderCRC(false))
+	zipp.RegisterCompressor(zstd.ZipMethodWinZip, compress)
+
+	r.Body = http.MaxBytesReader(w, r.Body, 8<<30)
+	reader, error := r.MultipartReader()
+	
+	if error != nil {
+		return error
+	}
+	var index uint64
+	var lingering uint64
+	buf := make([]byte, 1 << 20)
+	hashes := []mt.Content{}
+	for  {
+		chunk_me, error := reader.NextPart()
+		if error != nil {
+			if error == io.EOF {
+				lingering = uint64(len(buf))
+				break
+			} else {
+				return error
+			}
+		}
+		chunk_me.Read(buf)
+		zip_me := make_payload(&index, [mib]byte(buf[0:mib]))
+		error = zip_me.ToZip(zipp)
+		
+		if error != nil {
+			return error
+		}
+		hashes = append(hashes, zip_me)
+		
+		index++
+	}
+	tree, error := merkletree.NewTreeWithOptions(hashes, merkletree.WithRFC6962())
+	//mroot := tree.MerkleRoot()
+
+	if error != nil {
+		return errors.New("Merkle tree failed to be created")
+	}
+
+	wrap_me, error := tree_encoder(tree)
+	if error != nil {
+		return errors.New("Failed to encode tree")
+	}
+
+	var header Header = Header{version, (index + 1), lingering, wrap_me}
+	json, error := header.JSONFY()
+
+	if error != nil {
+		return errors.New("Failed to write header file")
+	}
+
+	header_zip, error := zipp.CreateHeader(&zip.FileHeader{
+		Name:   "header",
+		Method: zstd.ZipMethodWinZip,
+	})
+	
+	if error != nil {
+		return error
+	}
+	header_zip.Write(json)
+	
+	if error != nil {
+		return error
+	}
+
+	// or just error the result is the same atp but for security do the other
+	return nil
 }
