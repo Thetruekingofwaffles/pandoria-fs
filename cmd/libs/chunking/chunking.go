@@ -8,7 +8,7 @@ import (
 	"encoding/binary"
 	"fmt"
 
-	//"path/filepath"
+	"path/filepath"
 
 	"github.com/cbergoon/merkletree"
 	mt "github.com/cbergoon/merkletree"
@@ -162,6 +162,7 @@ func (p *payload) ToZip(zipp *zip.Writer) error {
 // only applies to <= 1 MiB
 func Baby_payload(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
+	
 	error := r.ParseMultipartForm(1 << 20)
 	buf := make([]byte, 1<<20)
 	if error != nil {
@@ -170,19 +171,25 @@ func Baby_payload(w http.ResponseWriter, r *http.Request) {
 	}
 	defer r.MultipartForm.RemoveAll()
 
-	// blank for now may be different with a Table relevant
-	file, _, error := r.FormFile("media")
+	
+	file, name, error := r.FormFile("file")
+	var sql_filename = name.Filename //will be saved inside the DB
+	
+
+	
 	if error != nil {
 		http.Error(w, error.Error(), http.StatusBadRequest)
 		return
 	}
 	file.Read(buf)
+	
 
+	
 	sha3_256_hash := sha3.Sum256(buf)
 
 	encoded_hash, _ := multihash.Encode(sha3_256_hash[:], multihash.SHA3_256)
-	filename, _ := multibase.Encode(mb.Base64url, encoded_hash)
-
+	filename, _ := multibase.Encode(mb.Base64url, encoded_hash) 
+	filename = ".pandoria/files/" + filename + filepath.Ext(sql_filename)
 	os.WriteFile(filename, buf, 0644)
 	fmt.Fprintf(w, `
 		File transferred sucessfuly	`)
@@ -243,6 +250,8 @@ func multihash_encode(bytes []byte) (string, error) {
 func Large_file_maker(w http.ResponseWriter, r *http.Request) {
 	var error error
 	file := os.NewFile(1, ("./.pandoria/tmp/"+string(rand.Int31()))+".pandoria")
+	good_file := false
+	defer remove_bad_file(good_file, file.Name())
 	zipp := zip.NewWriter(file)
 	compress := zstd.ZipCompressor(zstd.WithWindowSize(1<<20), zstd.WithEncoderCRC(false))
 	zipp.RegisterCompressor(zstd.ZipMethodWinZip, compress)
@@ -333,13 +342,25 @@ func Large_file_maker(w http.ResponseWriter, r *http.Request) {
 	error = os.Rename(file.Name(), "./.pandoria/files/"+final)
 	// or just error the result is the same atp but for security do the other
 	if error != nil {
-
+		http_err_gen(w, error)
+		return
 	}
-
+	good_file = true
 	fmt.Fprintf(w, `
 		File transferred sucessfuly	`)
 
 }
+
+// Cleans up file in case the rename never comes to be
+func remove_bad_file(is_good bool, tmp_name string){
+	if is_good != true {
+		os.Remove(tmp_name)
+	}
+	
+}
+
+
+
 
 func http_err_gen(w http.ResponseWriter, error error) {
 	http.Error(

@@ -75,8 +75,8 @@ func main() {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/", handleRoot)
 	mux.HandleFunc("/pandoria", handlePandoria)
-	mux.HandleFunc("POST /pandoria/large/{filename}", chunking.Baby_payload)
-	mux.HandleFunc("POST /pandoria/small/{filename}", chunking.Large_file_maker)
+	mux.HandleFunc("POST /pandoria/small", chunking.Baby_payload)
+	mux.HandleFunc("POST /pandoria/large", chunking.Large_file_maker)
 
 	
 	mux.HandleFunc("/settings", handleSettings)
