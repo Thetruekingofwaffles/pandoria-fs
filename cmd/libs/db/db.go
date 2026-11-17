@@ -2,32 +2,47 @@ package db
 
 import (
 	"github.com/glebarez/sqlite"
-	
+
 	"gorm.io/gorm"
 )
 
-type Files struct {
+type file struct {
 	gorm.Model
-	CID      string	`gorm:"UniqueIndex:idx_cid"`
-	filename string `gorm:"UniqueIndex:idx_filename"`
-	inode    int
-	tag1     string
-	tag2     string
-	tag3     string
+	CID      string `gorm:"UniqueIndex:idx_cid"`
+	Filename string `gorm:"UniqueIndex:idx_filename"`
+	Inode    int
+	Tag1     string
+	Tag2     string
+	Tag3     string
 }
 
-var db, err = gorm.Open(sqlite.Open("pandoria.db"), &gorm.Config{})
-func new_db() (*gorm.DB, error){
-	db.AutoMigrate(&Files{})
-	return db, err
+var db, og_error = gorm.Open(sqlite.Open("pandoria.db"), &gorm.Config{})
+
+// For use in initalization
+func DB_init() *gorm.DB {
+	if og_error != nil {
+		panic("Something went catostrophically wrong initalizing the database")
+	}
+
+	og_error = db.AutoMigrate(&file{})
+	if og_error != nil {
+		panic("Something went wrong migrating the database")
+	}
+	return db
 }
 
+func Create_file(CID string, filename string, inode int, tag1 string, tag2 string, tag3 string) file {
 
-
-func create_file(CID string, filename string, inode int, tag1 string, tag2 string, tag3 string) Files {
-	File := Files{CID, filename, inode, tag1, tag2, tag3}
-	if res := db.Create(&File); res.Error == nil {
+	File := file{
+		CID:      CID,
+		Filename: filename,
+		Inode:    inode,
+		Tag1:     tag1,
+		Tag2:     tag2,
+		Tag3:     tag3,
+	}
+	if res := db.Create(&File); res.Error != nil {
 		panic(res.Error)
 	}
-	return File 
+	return File
 }

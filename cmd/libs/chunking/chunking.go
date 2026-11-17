@@ -8,8 +8,6 @@ import (
 	"encoding/binary"
 	"fmt"
 
-	"path/filepath"
-
 	"github.com/cbergoon/merkletree"
 	mt "github.com/cbergoon/merkletree"
 	toml "github.com/pelletier/go-toml/v2"
@@ -162,7 +160,7 @@ func (p *payload) ToZip(zipp *zip.Writer) error {
 // only applies to <= 1 MiB
 func Baby_payload(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
-	
+
 	error := r.ParseMultipartForm(1 << 20)
 	buf := make([]byte, 1<<20)
 	if error != nil {
@@ -171,25 +169,25 @@ func Baby_payload(w http.ResponseWriter, r *http.Request) {
 	}
 	defer r.MultipartForm.RemoveAll()
 
-	
 	file, name, error := r.FormFile("file")
-	var sql_filename = name.Filename //will be saved inside the DB
-	
+	var _ = name.Filename //will be saved inside the DB
 
-	
 	if error != nil {
 		http.Error(w, error.Error(), http.StatusBadRequest)
 		return
 	}
 	file.Read(buf)
-	
 
-	
+	num_buf := make([]byte, 3)
 	sha3_256_hash := sha3.Sum256(buf)
-
+	//var inode int32 =
+	int_me, _  := binary.Encode(num_buf, binary.BigEndian, sha3_256_hash)
+	// pass into DB, static filename
+	var _ uint32 = uint32(int_me)
+	
 	encoded_hash, _ := multihash.Encode(sha3_256_hash[:], multihash.SHA3_256)
-	filename, _ := multibase.Encode(mb.Base64url, encoded_hash) 
-	filename = ".pandoria/files/" + filename + filepath.Ext(sql_filename)
+	filename, _ := multibase.Encode(mb.Base64url, encoded_hash)
+	filename = ".pandoria/files/" + filename //+ filepath.Ext(sql_filename)
 	os.WriteFile(filename, buf, 0644)
 	fmt.Fprintf(w, `
 		File transferred sucessfuly	`)
@@ -197,7 +195,6 @@ func Baby_payload(w http.ResponseWriter, r *http.Request) {
 
 // make a standard interface eventually ts isn't sustainable I think
 func make_payload(index *uint64, load [mib]byte) payload {
-
 	blake_hash := blake3.Sum256(load[:])
 
 	encoded_hash := []byte(b64.RawURLEncoding.EncodeToString(blake_hash[:]))
@@ -352,15 +349,12 @@ func Large_file_maker(w http.ResponseWriter, r *http.Request) {
 }
 
 // Cleans up file in case the rename never comes to be
-func remove_bad_file(is_good bool, tmp_name string){
+func remove_bad_file(is_good bool, tmp_name string) {
 	if is_good != true {
 		os.Remove(tmp_name)
 	}
-	
+
 }
-
-
-
 
 func http_err_gen(w http.ResponseWriter, error error) {
 	http.Error(
