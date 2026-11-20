@@ -10,13 +10,20 @@ type file struct {
 	gorm.Model
 	CID      string `gorm:"UniqueIndex:idx_cid"`
 	Filename string `gorm:"UniqueIndex:idx_filename"`
-	Inode    int
 	Tag1     string
 	Tag2     string
 	Tag3     string
 }
 
-var db, og_error = gorm.Open(sqlite.Open("pandoria.db"), &gorm.Config{})
+
+type FuseFile struct{
+	Real_file string
+	Filename string
+	Inode int
+	//all attributes should be the same
+}
+
+var db, og_error = gorm.Open(sqlite.Open("./pandoria.db"), &gorm.Config{})
 
 // For use in initalization
 func DB_init() *gorm.DB {
@@ -36,7 +43,6 @@ func Create_file(CID string, filename string, inode int, tag1 string, tag2 strin
 	File := file{
 		CID:      CID,
 		Filename: filename,
-		Inode:    inode,
 		Tag1:     tag1,
 		Tag2:     tag2,
 		Tag3:     tag3,
@@ -45,4 +51,7 @@ func Create_file(CID string, filename string, inode int, tag1 string, tag2 strin
 		panic(res.Error)
 	}
 	return File
+
 }
+
+

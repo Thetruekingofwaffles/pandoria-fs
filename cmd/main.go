@@ -3,7 +3,7 @@ package main
 // Incorperate git the scope has increased, clean up dead code
 import (
 	//"fmt"
-	//"os"
+	"os"
 	//"testing"
 	//"github.com/stretchr/testify/assert"
 	//"errors"
@@ -33,6 +33,7 @@ import (
 
 // You're going to run a FUSE mount, Peer to Peer Client, and a a webserver that replies to Signal interrupts and requests
 func main() {
+	os.RemoveAll("./.pandoria/tmp/") // clear temp directory on restart
 	db.DB_init() //always run this first
 	
 	mux := http.NewServeMux()

@@ -1,22 +1,19 @@
 package fuse
 
-
 import (
 
 	//"bytes"
 	//"errors"
 	//"io"
-	"github.com/hanwen/go-fuse/v2/fs"
-	"github.com/hanwen/go-fuse/v2/fuse"
 	"context"
-	"syscall"
 	"flag"
 	"log"
 	"os"
 	"os/exec"
-	
-
-	
+	"syscall"
+	"sync"
+	"github.com/hanwen/go-fuse/v3/fs"
+	"github.com/hanwen/go-fuse/v3/fuse"
 )
 
 type FileRoot struct {
@@ -24,7 +21,37 @@ type FileRoot struct {
 }
 
 
+
+
+
+
+
+type PandoriaFile struct {
+	fs.Inode
+	Mutex sync.RWMutex
+	File *os.File
+	Filename string 
+	Inode_num uint64
+}
+
+func (fr *PandoriaFile) AddFile(ctx context.Context, file_path string, filename string, inodeN uint64){
+	fr.Mutex.Lock()
+	file, err := os.Open(file_path)
+	fr.File = file
+	fr.Filename = filename
+	fr.Inode_num = inodeN
+	fr.Mutex.Unlock()
+	if err != nil {
+		panic("failed to open file, should be graceful later fuse")
+	}
+	node := fr.NewPersistentInode(ctx, &FileRoot{}, fs.StableAttr{Mode: syscall.S_IFREG, Ino: fr.Inode_num})
+	fr.AddChild(fr.Filename, node, false)
+}
+
+
+
 func (r *FileRoot) OnAdd(ctx context.Context) {
+	
 	ch := r.NewPersistentInode(
 		ctx, &fs.MemRegularFile{
 			Data: []byte("I GOTTA GOO NIGGA"),
@@ -32,7 +59,7 @@ func (r *FileRoot) OnAdd(ctx context.Context) {
 				Mode: 0644,
 			},
 		}, fs.StableAttr{Ino: 2})
-
+	
 	r.AddChild("file.txt", ch, false)
 
 }
@@ -47,20 +74,17 @@ var _ = (fs.NodeOnAdder)((*FileRoot)(nil))
 
 var user_home_dir, _ = os.UserHomeDir()
 var pandoria_dir string = user_home_dir + "/Pandoria"
+
 // Should start the fuse server, you may move this into a seperate module if it overcomplicates
 // Will likely take a context and a channel
 func Fuse_server() {
 
-
-	exec.Command("fusermount -zu" + pandoria_dir)
+	exec.Command("fusermount" + "-zu" + pandoria_dir).Run()
 	debug := flag.Bool("debug", false, "print debug data")
-	flag.Parse()
-	if len(flag.Args()) < 1 {
-		log.Fatal("Usage:\n hello MOUNTPOINT")
-	}
+
 	opts := &fs.Options{}
 	opts.Debug = *debug
-	server, err := fs.Mount(flag.Arg(0), &FileRoot{}, opts)
+	server, err := fs.Mount(pandoria_dir, &FileRoot{}, opts)
 	if err != nil {
 		log.Fatalf("Mount fail %v\n", err)
 	}
