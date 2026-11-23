@@ -14,6 +14,9 @@ import (
 	"sync"
 	"github.com/hanwen/go-fuse/v3/fs"
 	"github.com/hanwen/go-fuse/v3/fuse"
+	"errors"
+	"archive/zip"
+	"github.com/klauspost/compress/zstd"
 )
 
 type FileRoot struct {
@@ -31,35 +34,53 @@ type PandoriaFile struct {
 	fs.Inode
 	Mutex sync.RWMutex
 	File *os.File
-	Filename string 
+	//Filename string 
 	//Inode_num uint64
 }
 
-// broken try again
-func (fr *PandoriaFile) AddFile(ctx context.Context, file_path string, filename string, inodeN uint64){
-	fr.Mutex.Lock()
-	file, err := os.Open(file_path)
-	fr.File = file
-	fr.Filename = filename
-	fr.Inode_num = inodeN
-	fr.Mutex.Unlock()
-	if err != nil {
-		panic("failed to open file, should be graceful later fuse")
-	}
-	node := fr.NewPersistentInode(ctx, &FileRoot{}, fs.StableAttr{Mode: syscall.S_IFREG, Ino: fr.Inode_num})
-	fr.AddChild(fr.Filename, node, false)
+// will need more development if Users host large ammount of files
+// prepare for using
+func (pf *PandoriaFile) Open(ctx context.Context, flags uint32) (fs.FileHandle, uint32, syscall.Errno){
+	return nil, 0, 0
 }
 
-func (fr *FileRoot) AddFile(ctx context.Context, file_path string, filename string, inodeN uint64){
+
+// Adds a file, use it to add Files to FileRoot, abstracts stuff
+// You decided to add error handeling just because why not ig, shit's finna get more complicated
+// 
+func (fr *FileRoot) AddFile(ctx context.Context, file_path string, filename string, inodeN uint64) error{
 	file, err := os.Open(file_path)
 	if err != nil {
-		panic("Failed to exit file, gracefully handle later")
+		return errors.New("Failed to open File")
 	}
-	node := fr.NewPersistentInode(ctx, PandoriaFile{
-		File: file,
-		Filename: filename,
+	
+	z_file, err := zip.OpenReader(file_path)
+	z_file.RegisterDecompressor(zstd.ZipMethodWinZip, zstd.ZipDecompressor())
+	if err != nil {
+		return errors.New("Failed to open the Zip file")
+	}
+
+	var file_index map[string]*zip.File = make(map[string] *zip.File)
+	for  _, chunk := range z_file.File {
+		opened, err := chunk.Open()
+		if err != nil {
+			return errors.New("Failed to open a Zip chunk")
+		}
+		file_index[chunk.FileHeader.Name] = chunk
 		
+	}
+	
+
+	
+	node := fr.NewPersistentInode(ctx, &PandoriaFile{
+		File: file,
+		//Filename: filename,
+	}, fs.StableAttr{
+		Mode: syscall.S_IFREG,
+		Ino: 1 + inodeN, // set to 2 if it indexes at 0
 	})
+	fr.AddChild(filename, node, false)	
+	return nil 
 }
 
 
@@ -72,16 +93,17 @@ func (r *FileRoot) OnAdd(ctx context.Context) {
 		ctx, &fs.MemRegularFile{
 			Data: []byte("I GOTTA GOO NIGGA"),
 			Attr: fuse.Attr{
-				Mode: 0644,
+				//Mode: 0644,
+				Mode: 0555,
 			},
 		}, fs.StableAttr{Ino: 2})
 	
 	r.AddChild("file.txt", ch, false)
 
-}
+} 
 
 func (r *FileRoot) Getattr(ctx context.Context, fh fs.FileHandle, out *fuse.AttrOut) syscall.Errno {
-	out.Mode = 0755
+	out.Mode = 0555 // 0755
 	return 0
 }
 

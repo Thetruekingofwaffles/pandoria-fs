@@ -141,7 +141,7 @@ func (p *payload) ToZip(zipp *zip.Writer) error {
 	}
 
 	w, error := zipp.CreateHeader(&zip.FileHeader{
-		Name:   name,
+		Name:   name, // Find me, only using one character rn but you can change to CHUNK_num later
 		Method: zstd.ZipMethodWinZip,
 	})
 
