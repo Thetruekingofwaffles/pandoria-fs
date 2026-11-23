@@ -17,6 +17,8 @@ import (
 	"errors"
 	"archive/zip"
 	"github.com/klauspost/compress/zstd"
+	"github.com/Thetruekingofwaffles/pandoria/cmd/libs/chunking"
+
 )
 
 type FileRoot struct {
@@ -33,9 +35,9 @@ type FileRoot struct {
 type PandoriaFile struct {
 	fs.Inode
 	Mutex sync.RWMutex
-	File *os.File
-	//Filename string 
-	//Inode_num uint64
+	File map[string]*zip.File
+	//Filename string
+	Size uint64
 }
 
 // will need more development if Users host large ammount of files
@@ -47,13 +49,9 @@ func (pf *PandoriaFile) Open(ctx context.Context, flags uint32) (fs.FileHandle, 
 
 // Adds a file, use it to add Files to FileRoot, abstracts stuff
 // You decided to add error handeling just because why not ig, shit's finna get more complicated
-// 
+//
 func (fr *FileRoot) AddFile(ctx context.Context, file_path string, filename string, inodeN uint64) error{
-	file, err := os.Open(file_path)
-	if err != nil {
-		return errors.New("Failed to open File")
-	}
-	
+
 	z_file, err := zip.OpenReader(file_path)
 	z_file.RegisterDecompressor(zstd.ZipMethodWinZip, zstd.ZipDecompressor())
 	if err != nil {
@@ -62,25 +60,28 @@ func (fr *FileRoot) AddFile(ctx context.Context, file_path string, filename stri
 
 	var file_index map[string]*zip.File = make(map[string] *zip.File)
 	for  _, chunk := range z_file.File {
-		opened, err := chunk.Open()
+		_, err := chunk.Open() // just verify if they open so u don't check on reads
 		if err != nil {
 			return errors.New("Failed to open a Zip chunk")
 		}
 		file_index[chunk.FileHeader.Name] = chunk
-		
-	}
-	
 
-	
+	}
+
+	header_b := file_index["header"]
+
+	size, err := chunking.Get_size(header_b)
+
+
 	node := fr.NewPersistentInode(ctx, &PandoriaFile{
-		File: file,
+		File: file_index,
 		//Filename: filename,
 	}, fs.StableAttr{
 		Mode: syscall.S_IFREG,
 		Ino: 1 + inodeN, // set to 2 if it indexes at 0
 	})
-	fr.AddChild(filename, node, false)	
-	return nil 
+	fr.AddChild(filename, node, false)
+	return nil
 }
 
 
@@ -88,7 +89,7 @@ func (fr *FileRoot) AddFile(ctx context.Context, file_path string, filename stri
 
 
 func (r *FileRoot) OnAdd(ctx context.Context) {
-	
+
 	ch := r.NewPersistentInode(
 		ctx, &fs.MemRegularFile{
 			Data: []byte("I GOTTA GOO NIGGA"),
@@ -97,10 +98,10 @@ func (r *FileRoot) OnAdd(ctx context.Context) {
 				Mode: 0555,
 			},
 		}, fs.StableAttr{Ino: 2})
-	
+
 	r.AddChild("file.txt", ch, false)
 
-} 
+}
 
 func (r *FileRoot) Getattr(ctx context.Context, fh fs.FileHandle, out *fuse.AttrOut) syscall.Errno {
 	out.Mode = 0555 // 0755
@@ -123,7 +124,7 @@ func Fuse_server() {
 	opts := &fs.Options{}
 	opts.Debug = *debug
 	server, err := fs.Mount(pandoria_dir, &FileRoot{}, opts)
-	
+
 	if err != nil {
 		log.Fatalf("Mount fail %v\n", err)
 	}

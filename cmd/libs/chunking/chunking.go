@@ -10,7 +10,8 @@ import (
 
 	"github.com/cbergoon/merkletree"
 	mt "github.com/cbergoon/merkletree"
-	toml "github.com/pelletier/go-toml/v2"
+
+	//toml "github.com/pelletier/go-toml/v2"
 
 	//"strings"
 	"encoding/json/v2"
@@ -52,38 +53,37 @@ const header_filename string = "header.json"
 // Consider doing Json, it'll just be read normally and be treated normal
 // You can use String if you're serializing it into a human readable format like JSON
 type Header struct {
-	Version string `toml:"version" comment:"Don't edit me"`
+	Version string //`toml:"version" comment:"Don't edit me"`
 
-	Total_chunks uint64 `toml:"total_chunks" comment:"I determine the ammount of chunks, don't edit me"` // 8 bytes 0-7 <- unnecessary now, the max amount of chunks in this version will always be 8192 <=
+	Total_chunks uint64 //`toml:"total_chunks" comment:"I determine the ammount of chunks, don't edit me"` // 8 bytes 0-7 <- unnecessary now, the max amount of chunks in this version will always be 8192 <=
 
 	// Size of final chunk
-	Straggler_size uint64 `toml:"last_chunk" comment:"I tell the parser where the last chunk is don't edit me"`
+	Straggler_size uint64 //`toml:"last_chunk" comment:"I tell the parser where the last chunk is don't edit me"`
 
 	//base 64 encoded byte array of the tree
-	Merkleproofs string `toml:"merkle_proofs" comment:"I make sure no one diddled your chunks, don't touch me plz :("`
+	Merkleproofs string //`toml:"merkle_proofs" comment:"I make sure no one diddled your chunks, don't touch me plz :("`
 }
 
-// Just holds the filename
-// Can change without effecting hash, sanitize it before ever using it
-// Is obsolete, decouple filename completely use a sqlite database
-type filename struct {
-	Filename string
+// Says size of the actual file encapsulated
+func (h *Header) Size() uint64{
+	return ((h.Total_chunks - 1) * uint64(mib)) + h.Straggler_size
 }
 
-// Swap to Json after upgrading distro
-func (f *filename) TOMLFY(pathdir string) error {
-	write_me, toml_err := toml.Marshal(f)
-	if toml_err != nil {
-		return toml_err
+// convert to Json then do it
+func Get_size(bytes []byte) (uint64, error) {
+	var Header = Header{}
+	
+	err := json.Unmarshal(bytes, &Header)
+	if err != nil {
+		return 0, errors.New("Not a valid Header")
 	}
-
-	write_error := os.WriteFile(pathdir+"filename", write_me, 0644)
-	return write_error
+	return Header.Size(), nil
 }
+
 
 // swap to Json after upgrading distro
-func (e *Header) JSONFY() ([]byte, error) {
-	write_me, error := json.Marshal(e)
+func (h *Header) JSONFY() ([]byte, error) {
+	write_me, error := json.Marshal(h)
 	if error != nil {
 		return []byte{0, 0, 0}, error
 	}
@@ -181,10 +181,10 @@ func Baby_payload(w http.ResponseWriter, r *http.Request) {
 	num_buf := make([]byte, 3)
 	sha3_256_hash := sha3.Sum256(buf)
 	//var inode int32 =
-	int_me, _  := binary.Encode(num_buf, binary.BigEndian, sha3_256_hash)
+	int_me, _ := binary.Encode(num_buf, binary.BigEndian, sha3_256_hash)
 	// pass into DB, static filename
 	var _ uint32 = uint32(int_me)
-	
+
 	encoded_hash, _ := multihash.Encode(sha3_256_hash[:], multihash.SHA3_256)
 	filename, _ := multibase.Encode(mb.Base64url, encoded_hash)
 	filename = ".pandoria/files/" + filename //+ filepath.Ext(sql_filename)

@@ -64,7 +64,7 @@ func handleRoot(w http.ResponseWriter, r *http.Request) {
 		`)
 }
 
-// Help Function
+// Help Function obsolete decided to do traditional http commands don't use this
 func handlePandoria(w http.ResponseWriter, r *http.Request) {
  
 	fmt.Fprintf(w, `
@@ -74,7 +74,7 @@ func handlePandoria(w http.ResponseWriter, r *http.Request) {
 			requesting files from the network.
 
 			It uses 5 action verbs that take different Requests in the header:
-				GETFILE:
+				GET:
 					By copy and pasting an appropriate Pandoria URL you can access files immutable files over the network?
 					meaning you can request a file and as long as the hash matches (for the foreseeable future until the current hashing algorith is broken)
 					any verified file is mapped consistently to a link. It allows zero trust file sharing. The argument it takes is literally just the URL.
@@ -97,7 +97,7 @@ func handlePandoria(w http.ResponseWriter, r *http.Request) {
 					it's highly reccomended if you have a file you like a lot on the network to do this
 				 	so other peers can access it more readily and it can propogate the network.
 
-				RENAME:
+				PATCH:
 					Self explanatory but confusing if you don't understand the network. Every file you add to the network comes with a filename,
 					whether it's within the URL or if it's just the filename associated when uploading a file.
 
