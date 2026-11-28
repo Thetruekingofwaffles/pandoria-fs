@@ -3,14 +3,16 @@ package chunking
 import (
 	"bytes"
 	"strconv"
+
 	//"crypto/sha256"
-	"crypto/sha3"
+	//"crypto/sha3"
 	b64 "encoding/base64"
 	"encoding/binary"
 	"fmt"
 
 	"github.com/cbergoon/merkletree"
 	mt "github.com/cbergoon/merkletree"
+
 
 	//toml "github.com/pelletier/go-toml/v2"
 
@@ -22,10 +24,6 @@ import (
 	"net/http"
 	"os"
 
-	"github.com/multiformats/go-multibase"
-	mb "github.com/multiformats/go-multibase"
-	"github.com/multiformats/go-multihash"
-	mh "github.com/multiformats/go-multihash"
 	blake3 "lukechampine.com/blake3"
 
 	zip "archive/zip"
@@ -181,16 +179,11 @@ func Baby_payload(w http.ResponseWriter, r *http.Request) {
 	}
 	file.Read(buf)
 
-	num_buf := make([]byte, 3)
-	sha3_256_hash := sha3.Sum256(buf)
-	//var inode int32 =
-	int_me, _ := binary.Encode(num_buf, binary.BigEndian, sha3_256_hash)
-	// pass into DB, static filename
-	var _ uint32 = uint32(int_me)
+	
+	blake_256_hash := blake3.Sum256(buf)
 
-	encoded_hash, _ := multihash.Encode(sha3_256_hash[:], multihash.SHA3_256)
-	filename, _ := multibase.Encode(mb.Base64url, encoded_hash)
-	filename = ".pandoria/files/" + filename //+ filepath.Ext(sql_filename)
+	filename := b64.RawURLEncoding.EncodeToString(blake_256_hash[:])
+	filename = ".pandoria/files/" + filename + ".sPandoria" //+ filepath.Ext(sql_filename)
 	os.WriteFile(filename, buf, 0644)
 	fmt.Fprintf(w, `
 		File transferred sucessfuly	`)
@@ -229,24 +222,10 @@ func tree_decoder(tree string) ([]byte, error) {
 	return data, nil
 }
 
-func multihash_encode(bytes []byte) (string, error) {
-	multihash, err := mh.Encode(bytes, mh.BLAKE3)
-	if err != nil {
-		return "(make([]byte, 30))", errors.New("Failed to create multihash")
-	}
-
-	multibase, b_err := mb.Encode(mb.Base64url, multihash)
-
-	if b_err != nil {
-		return "", errors.New("String failed to base encoded somehow?")
-	}
-	return multibase, nil
-
-}
-
 // curl --request HOSTFILE localhost:8080/pandoria
 // or -X
 // for files under a 1 MiB this is redundant, use another algorithm nigga, just a simple hash should suffice
+// Need to add the tags in here too maybe
 func Large_file_maker(w http.ResponseWriter, r *http.Request) {
 	var error error
 	file := os.NewFile(1, ("./.pandoria/tmp/"+string(rand.Int31()))+".pandoria")
@@ -331,15 +310,9 @@ func Large_file_maker(w http.ResponseWriter, r *http.Request) {
 
 	blake_hash := blake3.Sum256(jsonn)
 
-	hashy, _ := multihash.Encode(blake_hash[:], multihash.BLAKE3)
-	final, error := multibase.Encode(mb.Base64url, hashy)
-
-	if error != nil {
-		http_err_gen(w, error)
-		return
-	}
-
-	error = os.Rename(file.Name(), "./.pandoria/files/"+final)
+	final := b64.RawURLEncoding.EncodeToString(blake_hash[:])
+	// labels it as a standard PandoriaFile > 1 MiB
+	error = os.Rename(file.Name(), "./.pandoria/files/"+final+".Pandoria")
 	// or just error the result is the same atp but for security do the other
 	if error != nil {
 		http_err_gen(w, error)
