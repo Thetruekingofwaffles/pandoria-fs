@@ -18,8 +18,8 @@ import (
 	"sync"
 	"syscall"
 
-	"github.com/Thetruekingofwaffles/pandoria/cmd/libs/chunking"
-	"github.com/Thetruekingofwaffles/pandoria/cmd/libs/db"
+	"github.com/Thetruekingofwaffles/pandoria-fs/cmd/libs/chunking"
+	"github.com/Thetruekingofwaffles/pandoria-fs/cmd/libs/db"
 	"github.com/hanwen/go-fuse/v3/fs"
 	"github.com/hanwen/go-fuse/v3/fuse"
 	"github.com/klauspost/compress/zstd"
@@ -30,14 +30,61 @@ type FileRoot struct {
 	Mutex sync.RWMutex
 }
 
+func (fr *FileRoot) Locker() {
+	fr.Mutex.RLock()
+}
+
+func (fr *FileRoot) UnLocker() {
+	fr.Mutex.RUnlock()
+}
+
+// Add functionality for loopback MiB files too
+// Returns Primary Key so Database can delete
+func (fr *FileRoot) Delete(filename string) (uint64, error) {
+	file := fr.EmbeddedInode().GetChild(filename)
+
+	if file == nil {
+		return 0, errors.New("Failed to find File")
+	}
+
+	PandoriaFile := file.Operations().(*PandoriaFile)
+	db_key := PandoriaFile.StableAttr().Ino - 1
+
+	PandoriaFile.Mutex.Lock()
+	err := PandoriaFile.Destructor.Close()
+	if err != nil {
+		return 0, errors.New("Failed to close the underyling zip FIle, and I don't know why")
+	}
+	
+	fr.RmChild(filename)
+	PandoriaFile.Mutex.Unlock() // Might fail because value doesn't exist
+	return db_key, nil
+}
+
+// Add functionality for loopback MiB files too
+func (fr *FileRoot) Rename(filename string, new_name string) (uint64, error) {
+	file := fr.EmbeddedInode().GetChild(filename)
+
+	if file == nil {
+		return 0, errors.New("Failed to find File")
+	}
+
+	PandoriaFile := file.Operations().(*PandoriaFile)
+	db_key := PandoriaFile.StableAttr().Ino - 1
+
+	PandoriaFile.Mutex.Lock()
+	fr.MvChild(filename, &fr.Inode, new_name, false)
+	PandoriaFile.Mutex.Unlock() // Might fail because value doesn't exist
+	return db_key, nil
+}
 
 // Make a loopback file for Pandoriafiles <= 1MiB
 
-
 type PandoriaFile struct {
 	fs.Inode
-	Mutex sync.RWMutex
-	File  map[string]*zip.File
+	Destructor *zip.ReadCloser // exists for cleaning up in deletion
+	Mutex      sync.RWMutex
+	File       map[string]*zip.File
 	//Filename string
 	Size   uint64
 	Chunks uint64
@@ -58,10 +105,13 @@ func (pf *PandoriaFile) Open(ctx context.Context, flags uint32) (fs.FileHandle, 
 }
 
 func (pf *PandoriaFile) Read(ctx context.Context, dest []byte, off int64) (fuse.ReadResult, syscall.Errno) {
+	//pf.Mutex.RLocker()
+
 	var reader_err error
 	full_payload := make([]byte, 1048632)
 
 	if off >= int64(pf.Size) {
+		pf.Mutex.RUnlock()
 		return fuse.ReadResultData(nil), 0
 
 	}
@@ -82,12 +132,14 @@ func (pf *PandoriaFile) Read(ctx context.Context, dest []byte, off int64) (fuse.
 		read_me, err := bytes.Open()
 
 		if err != nil {
+			//pf.Mutex.RUnlock()
 			return fuse.ReadResultData(nil), 0
 		}
 
 		_, err = read_me.Read(full_payload)
 
 		if err != nil {
+			//pf.Mutex.RUnlock()
 			return fuse.ReadResultData(nil), 0
 		}
 
@@ -118,12 +170,15 @@ func (pf *PandoriaFile) Read(ctx context.Context, dest []byte, off int64) (fuse.
 			start_chunk += 1
 		case reader_err == io.EOF && start_chunk != int64(pf.Chunks):
 			read_me.Close()
+			//pf.Mutex.RUnlock()
 			return fuse.ReadResultData(dest[:written]), 0
 		case reader_err == nil:
 			read_me.Close()
+			//pf.Mutex.RUnlock()
 			return fuse.ReadResultData(dest[:written]), 0
 		default:
 			read_me.Close()
+			//pf.Mutex.RUnlock()
 			return fuse.ReadResultData(nil), syscall.EIO
 
 		}
@@ -163,9 +218,10 @@ func (fr *FileRoot) AddFile(ctx context.Context, file_path string, filename stri
 	}
 
 	node := fr.NewPersistentInode(ctx, &PandoriaFile{
-		File:   file_index,
-		Size:   size,
-		Chunks: chunks,
+		Destructor: z_file,
+		File:       file_index,
+		Size:       size,
+		Chunks:     chunks,
 	}, fs.StableAttr{
 		Mode: syscall.S_IFREG,
 		Ino:  1 + inodeN, // set to 2 if it indexes at 0
@@ -178,12 +234,12 @@ func (fr *FileRoot) AddFile(ctx context.Context, file_path string, filename stri
 func (fr *FileRoot) OnAdd(ctx context.Context) {
 	loop_us := db.Get_Files()
 
-		for _, v := range loop_us {
-			filename, file_path, inode := v.BuildFilesystem()
+	for _, v := range loop_us {
+		filename, file_path, inode := v.BuildFilesystem()
 
-			// Not ready yet, rengineer Chunking filenames
-			fr.AddFile(ctx, file_path, filename, uint64(inode))
-		}
+		// Not ready yet, rengineer Chunking filenames
+		fr.AddFile(ctx, file_path, filename, uint64(inode))
+	}
 
 }
 
@@ -200,7 +256,7 @@ var pandoria_dir string = user_home_dir + "/Pandoria"
 
 // Should start the fuse server, you may move this into a seperate module if it overcomplicates
 // Will likely take a context and a channel
-func Fuse_server() {
+func Fuse_server(ctx context.Context) {
 
 	exec.Command("fusermount", "-zu", pandoria_dir).Run()
 	debug := flag.Bool("debug", false, "print debug data")
@@ -208,11 +264,20 @@ func Fuse_server() {
 	opts := &fs.Options{}
 	opts.Debug = *debug
 	server, err := fs.Mount(pandoria_dir, &FileRoot{}, opts)
-
+	
 	if err != nil {
 		log.Fatalf("Mount fail %v\n", err)
 	}
-	server.Wait()
+	server.Wait() // You'll get the rest of it working another time, you'll just manually force unmount on reboots
+
+	//<-ctx.Done()
+	//Unmount_Fuse(server)
+	
 	// Doesn't work you have to handle the OS signal
-	defer server.Unmount()
+	// defer server.Unmount()
+}
+
+
+func Unmount_Fuse(server *fuse.Server){
+	server.Unmount()
 }

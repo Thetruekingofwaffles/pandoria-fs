@@ -1,4 +1,4 @@
-module github.com/Thetruekingofwaffles/pandoria
+module github.com/Thetruekingofwaffles/pandoria-fs
 
 go 1.26.7
 

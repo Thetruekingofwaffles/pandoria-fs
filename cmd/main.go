@@ -10,12 +10,12 @@ import (
 	//"github.com/Thetruekingofwaffles/pandoria/cmd/chunking"
 
 	"fmt"
-
+	"context"
 	"net/http"
 
-	"github.com/Thetruekingofwaffles/pandoria/cmd/libs/chunking"
-	"github.com/Thetruekingofwaffles/pandoria/cmd/libs/db"
-	"github.com/Thetruekingofwaffles/pandoria/cmd/libs/fuse"
+	"github.com/Thetruekingofwaffles/pandoria-fs/cmd/libs/chunking"
+	"github.com/Thetruekingofwaffles/pandoria-fs/cmd/libs/db"
+	"github.com/Thetruekingofwaffles/pandoria-fs/cmd/libs/fuse"
 )
 
 // You're going to run a FUSE mount, Peer to Peer Client, and a a webserver that replies to Signal interrupts and requests
@@ -32,7 +32,7 @@ func main() {
 	mux.HandleFunc("/settings", handleSettings)
 	fmt.Println("Server listening to 8080")
 	http.ListenAndServe("127.0.0.1:8080", mux)
-	fuse.Fuse_server()
+	fuse.Fuse_server(context.Background()) // Context will eventually be more substantive
 }
 
 // A help function

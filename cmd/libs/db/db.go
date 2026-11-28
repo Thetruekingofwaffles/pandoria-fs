@@ -17,12 +17,10 @@ type file struct {
 
 // returns all the values needed to make FUSEFILES
 // First String is filename, Second is CID, last is inode
-func (f file) BuildFilesystem() (string, string, uint){
+func (f file) BuildFilesystem() (string, string, uint) {
 
 	return f.Filename, f.CID, f.ID
 }
-
-
 
 type FuseFile struct {
 	Real_file string
@@ -69,5 +67,5 @@ func Get_Files() []file {
 		panic(err.Error)
 	}
 	return files
-	
+
 }

@@ -171,6 +171,7 @@ func Baby_payload(w http.ResponseWriter, r *http.Request) {
 	defer r.MultipartForm.RemoveAll()
 
 	file, name, error := r.FormFile("file")
+	
 	var _ = name.Filename //will be saved inside the DB
 
 	if error != nil {
