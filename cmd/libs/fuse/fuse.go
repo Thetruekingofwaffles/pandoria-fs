@@ -5,20 +5,24 @@ import (
 	//"bytes"
 	//"errors"
 	//"io"
+	"archive/zip"
+	b "bytes"
 	"context"
+	"errors"
 	"flag"
+	"io"
 	"log"
 	"os"
 	"os/exec"
-	"syscall"
+	"strconv"
 	"sync"
+	"syscall"
+
+	"github.com/Thetruekingofwaffles/pandoria/cmd/libs/chunking"
+	"github.com/Thetruekingofwaffles/pandoria/cmd/libs/db"
 	"github.com/hanwen/go-fuse/v3/fs"
 	"github.com/hanwen/go-fuse/v3/fuse"
-	"errors"
-	"archive/zip"
 	"github.com/klauspost/compress/zstd"
-	"github.com/Thetruekingofwaffles/pandoria/cmd/libs/chunking"
-
 )
 
 type FileRoot struct {
@@ -27,30 +31,109 @@ type FileRoot struct {
 }
 
 
-
-
-
+// Make a loopback file for Pandoriafiles <= 1MiB
 
 
 type PandoriaFile struct {
 	fs.Inode
 	Mutex sync.RWMutex
-	File map[string]*zip.File
+	File  map[string]*zip.File
 	//Filename string
-	Size uint64
+	Size   uint64
+	Chunks uint64
+	// Could port lingering but fuck that not rn
+}
+
+// Every chunk holds 1MiB except the last
+type PandoriaReader struct {
+	size   uint64
+	chunks map[string]*zip.File
+	index  int64
 }
 
 // will need more development if Users host large ammount of files
 // prepare for using
-func (pf *PandoriaFile) Open(ctx context.Context, flags uint32) (fs.FileHandle, uint32, syscall.Errno){
-	return nil, 0, 0
+func (pf *PandoriaFile) Open(ctx context.Context, flags uint32) (fs.FileHandle, uint32, syscall.Errno) {
+	return nil, fuse.FOPEN_KEEP_CACHE, 0
 }
 
+func (pf *PandoriaFile) Read(ctx context.Context, dest []byte, off int64) (fuse.ReadResult, syscall.Errno) {
+	var reader_err error
+	full_payload := make([]byte, 1048632)
 
-// Adds a file, use it to add Files to FileRoot, abstracts stuff
+	if off >= int64(pf.Size) {
+		return fuse.ReadResultData(nil), 0
+
+	}
+	//len := len(dest)
+
+	start_chunk := off / (1 << 20)
+	start_spot := (off % (1 << 20)) + 51
+	last_chunk := pf.Size - ((pf.Chunks - 1) * 1 << 20)
+
+	const end int = 1048627
+	var start bool = true
+	var written int = 0
+	for {
+
+		sc := strconv.Itoa(int(start_chunk))
+
+		bytes := pf.File[string(sc)]
+		read_me, err := bytes.Open()
+
+		if err != nil {
+			return fuse.ReadResultData(nil), 0
+		}
+
+		_, err = read_me.Read(full_payload)
+
+		if err != nil {
+			return fuse.ReadResultData(nil), 0
+		}
+
+		if start == true {
+			chunk := full_payload[start_spot:end]
+			start = false
+			reader := b.NewReader(chunk)
+			just_written, r_err := io.ReadFull(reader, dest)
+			reader_err = r_err
+			written += just_written
+		} else if start_chunk == int64(pf.Chunks) {
+			chunk := full_payload[51:last_chunk]
+			reader := b.NewReader(chunk)
+			just_written, r_err := io.ReadFull(reader, dest[written:])
+			reader_err = r_err
+			written += just_written
+		} else {
+			chunk := full_payload[51:end]
+			reader := b.NewReader(chunk)
+			just_written, r_err := io.ReadFull(reader, dest[written:])
+			reader_err = r_err
+			written += just_written
+		}
+
+		switch {
+		case reader_err == io.ErrUnexpectedEOF:
+			read_me.Close()
+			start_chunk += 1
+		case reader_err == io.EOF && start_chunk != int64(pf.Chunks):
+			read_me.Close()
+			return fuse.ReadResultData(dest[:written]), 0
+		case reader_err == nil:
+			read_me.Close()
+			return fuse.ReadResultData(dest[:written]), 0
+		default:
+			read_me.Close()
+			return fuse.ReadResultData(nil), syscall.EIO
+
+		}
+
+	}
+}
+
+// Adds a file, use it to add Files to FileRoot, abstracts stuff. Maps the FIles to it
 // You decided to add error handeling just because why not ig, shit's finna get more complicated
-//
-func (fr *FileRoot) AddFile(ctx context.Context, file_path string, filename string, inodeN uint64) error{
+func (fr *FileRoot) AddFile(ctx context.Context, file_path string, filename string, inodeN uint64) error {
 
 	z_file, err := zip.OpenReader(file_path)
 	z_file.RegisterDecompressor(zstd.ZipMethodWinZip, zstd.ZipDecompressor())
@@ -58,8 +141,8 @@ func (fr *FileRoot) AddFile(ctx context.Context, file_path string, filename stri
 		return errors.New("Failed to open the Zip file")
 	}
 
-	var file_index map[string]*zip.File = make(map[string] *zip.File)
-	for  _, chunk := range z_file.File {
+	var file_index map[string]*zip.File = make(map[string]*zip.File)
+	for _, chunk := range z_file.File {
 		_, err := chunk.Open() // just verify if they open so u don't check on reads
 		if err != nil {
 			return errors.New("Failed to open a Zip chunk")
@@ -68,38 +151,39 @@ func (fr *FileRoot) AddFile(ctx context.Context, file_path string, filename stri
 
 	}
 
-	header_b := file_index["header"]
+	header_b, _ := file_index["header"].Open()
+	defer header_b.Close()
 
-	size, err := chunking.Get_size(header_b)
+	// ignore errors because chunking does validation internally
+	bytes, _ := io.ReadAll(header_b)
+	chunks, size, err := chunking.Get_size(bytes)
 
+	if err != nil {
+		return errors.New("Failed to get the header File size")
+	}
 
 	node := fr.NewPersistentInode(ctx, &PandoriaFile{
-		File: file_index,
-		//Filename: filename,
+		File:   file_index,
+		Size:   size,
+		Chunks: chunks,
 	}, fs.StableAttr{
 		Mode: syscall.S_IFREG,
-		Ino: 1 + inodeN, // set to 2 if it indexes at 0
+		Ino:  1 + inodeN, // set to 2 if it indexes at 0
 	})
 	fr.AddChild(filename, node, false)
 	return nil
 }
 
+// Should initalize Filesystem with data from database
+func (fr *FileRoot) OnAdd(ctx context.Context) {
+	loop_us := db.Get_Files()
 
+		for _, v := range loop_us {
+			filename, file_path, inode := v.BuildFilesystem()
 
-
-
-func (r *FileRoot) OnAdd(ctx context.Context) {
-
-	ch := r.NewPersistentInode(
-		ctx, &fs.MemRegularFile{
-			Data: []byte("I GOTTA GOO NIGGA"),
-			Attr: fuse.Attr{
-				//Mode: 0644,
-				Mode: 0555,
-			},
-		}, fs.StableAttr{Ino: 2})
-
-	r.AddChild("file.txt", ch, false)
+			// Not ready yet, rengineer Chunking filenames
+			fr.AddFile(ctx, file_path, filename, uint64(inode))
+		}
 
 }
 

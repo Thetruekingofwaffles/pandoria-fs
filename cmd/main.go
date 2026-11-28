@@ -8,34 +8,21 @@ import (
 	//"github.com/stretchr/testify/assert"
 	//"errors"
 	//"github.com/Thetruekingofwaffles/pandoria/cmd/chunking"
-	
-	
+
 	"fmt"
 
 	"net/http"
 
-	
-
 	"github.com/Thetruekingofwaffles/pandoria/cmd/libs/chunking"
 	"github.com/Thetruekingofwaffles/pandoria/cmd/libs/db"
-	//"github.com/Thetruekingofwaffles/pandoria/cmd/libs/fuse"
-
-	
+	"github.com/Thetruekingofwaffles/pandoria/cmd/libs/fuse"
 )
-
-
-
-
-
-
-
-
 
 // You're going to run a FUSE mount, Peer to Peer Client, and a a webserver that replies to Signal interrupts and requests
 func main() {
 	os.RemoveAll("./.pandoria/tmp/") // clear temp directory on restart
-	db.DB_init() //always run this first
-	
+	db.DB_init()                     //always run this first
+
 	mux := http.NewServeMux()
 	mux.HandleFunc("/", handleRoot)
 	mux.HandleFunc("/pandoria", handlePandoria)
@@ -45,7 +32,7 @@ func main() {
 	mux.HandleFunc("/settings", handleSettings)
 	fmt.Println("Server listening to 8080")
 	http.ListenAndServe("127.0.0.1:8080", mux)
-
+	fuse.Fuse_server()
 }
 
 // A help function
@@ -66,7 +53,7 @@ func handleRoot(w http.ResponseWriter, r *http.Request) {
 
 // Help Function obsolete decided to do traditional http commands don't use this
 func handlePandoria(w http.ResponseWriter, r *http.Request) {
- 
+
 	fmt.Fprintf(w, `
 	/pandoria
 			^ It's the one that handles most day to day user interaction,

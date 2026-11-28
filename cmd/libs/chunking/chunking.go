@@ -2,6 +2,7 @@ package chunking
 
 import (
 	"bytes"
+	"strconv"
 	//"crypto/sha256"
 	"crypto/sha3"
 	b64 "encoding/base64"
@@ -65,21 +66,23 @@ type Header struct {
 }
 
 // Says size of the actual file encapsulated
-func (h *Header) Size() uint64{
-	return ((h.Total_chunks - 1) * uint64(mib)) + h.Straggler_size
+func (h *Header) Size() (uint64, uint64) {
+	return h.Total_chunks, ((h.Total_chunks - 1) * uint64(mib)) + h.Straggler_size
 }
 
 // convert to Json then do it
-func Get_size(bytes []byte) (uint64, error) {
+func Get_size(bytes []byte) (uint64, uint64, error) {
 	var Header = Header{}
-	
+
 	err := json.Unmarshal(bytes, &Header)
 	if err != nil {
-		return 0, errors.New("Not a valid Header")
+		return 0, 0, errors.New("Not a valid Header")
 	}
-	return Header.Size(), nil
-}
 
+	chunks, size := Header.Size()
+
+	return chunks, size, nil
+}
 
 // swap to Json after upgrading distro
 func (h *Header) JSONFY() ([]byte, error) {
@@ -130,7 +133,7 @@ func (dpayload payload) Equals(other mt.Content) (bool, error) {
 
 // Compress payload and write
 func (p *payload) ToZip(zipp *zip.Writer) error {
-	name := string(p.Index)
+	name := strconv.Itoa(int(p.Index))
 
 	return_buffer := make([]byte, 1048626)
 	filled := bytes.NewBuffer(return_buffer)

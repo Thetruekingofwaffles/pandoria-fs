@@ -15,11 +15,19 @@ type file struct {
 	Tag3     string
 }
 
+// returns all the values needed to make FUSEFILES
+// First String is filename, Second is CID, last is inode
+func (f file) BuildFilesystem() (string, string, uint){
 
-type FuseFile struct{
+	return f.Filename, f.CID, f.ID
+}
+
+
+
+type FuseFile struct {
 	Real_file string
-	Filename string
-	Inode int
+	Filename  string
+	Inode     int
 	//all attributes should be the same
 }
 
@@ -51,7 +59,15 @@ func Create_file(CID string, filename string, inode int, tag1 string, tag2 strin
 		panic(res.Error)
 	}
 	return File
-
 }
 
-
+// Queries all files in a method that allows the FUSE Mount to initialize
+func Get_Files() []file {
+	files := make([]file, 0)
+	err := db.Find(&files)
+	if err.Error != nil {
+		panic(err.Error)
+	}
+	return files
+	
+}

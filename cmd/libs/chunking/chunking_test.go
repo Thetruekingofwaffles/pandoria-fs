@@ -2,9 +2,7 @@ package chunking_test
 
 //It's all obsolete you have to rewrite it
 
-
-
-/* 
+/*
 import (
 	"os"
 	"testing"
