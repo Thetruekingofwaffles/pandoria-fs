@@ -6,16 +6,16 @@ import (
 
 	//"crypto/sha256"
 	//"crypto/sha3"
+	"context"
 	b64 "encoding/base64"
 	"encoding/binary"
 	"fmt"
-	"context"
-	"github.com/cbergoon/merkletree"
-	mt "github.com/cbergoon/merkletree"
+
 	"github.com/Thetruekingofwaffles/pandoria-fs/cmd/libs/db"
 	"github.com/Thetruekingofwaffles/pandoria-fs/cmd/libs/fuse"
+	"github.com/cbergoon/merkletree"
+	mt "github.com/cbergoon/merkletree"
 
-	
 	//toml "github.com/pelletier/go-toml/v2"
 
 	//"strings"
@@ -167,8 +167,6 @@ func Baby_payload(w http.ResponseWriter, r *http.Request) {
 	var tag2 string
 	var tag3 string
 
-
-	
 	error := r.ParseMultipartForm(1 << 20)
 	buf := make([]byte, 1<<20)
 	if error != nil {
@@ -178,7 +176,7 @@ func Baby_payload(w http.ResponseWriter, r *http.Request) {
 	defer r.MultipartForm.RemoveAll()
 
 	file, name, error := r.FormFile("file")
-	
+
 	var db_filename = name.Filename //will be saved inside the DB
 
 	if error != nil {
@@ -189,7 +187,7 @@ func Baby_payload(w http.ResponseWriter, r *http.Request) {
 	tag1 = r.FormValue("tag1")
 	tag2 = r.FormValue("tag2")
 	tag3 = r.FormValue("tag3")
-	
+
 	blake_256_hash := blake3.Sum256(buf)
 
 	filename := b64.RawURLEncoding.EncodeToString(blake_256_hash[:])
@@ -197,7 +195,7 @@ func Baby_payload(w http.ResponseWriter, r *http.Request) {
 	os.WriteFile(filename, buf, 0644)
 	id := db.Create_file(filename, db_filename, tag_validator(tag1), tag_validator(tag2), tag_validator(tag3))
 	fuse.AddF(context.Background(), filename, db_filename, uint64(id.ID))
-	
+
 	fmt.Fprintf(w, `
 		File transferred sucessfuly	`)
 }
@@ -353,7 +351,7 @@ func http_err_gen(w http.ResponseWriter, error error) {
 	)
 }
 
-func tag_validator(tag string)  string {
+func tag_validator(tag string) string {
 	if len(tag) <= 10 {
 		return tag
 	}
