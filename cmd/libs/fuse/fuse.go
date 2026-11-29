@@ -15,6 +15,7 @@ import (
 	"os"
 	"os/exec"
 	"strconv"
+	"strings"
 	"sync"
 	"syscall"
 
@@ -25,11 +26,13 @@ import (
 	"github.com/klauspost/compress/zstd"
 )
 
+
 type FileRoot struct {
 	fs.Inode
-	Mutex sync.RWMutex
+	// Mutex sync.RWMutex
 }
 
+/*
 func (fr *FileRoot) Locker() {
 	fr.Mutex.RLock()
 }
@@ -37,12 +40,13 @@ func (fr *FileRoot) Locker() {
 func (fr *FileRoot) UnLocker() {
 	fr.Mutex.RUnlock()
 }
+*/
 
 // Add functionality for loopback MiB files too
 // Returns Primary Key so Database can delete
 func (fr *FileRoot) Delete(filename string) (uint64, error) {
 	file := fr.EmbeddedInode().GetChild(filename)
-
+	
 	if file == nil {
 		return 0, errors.New("Failed to find File")
 	}
@@ -55,7 +59,7 @@ func (fr *FileRoot) Delete(filename string) (uint64, error) {
 	if err != nil {
 		return 0, errors.New("Failed to close the underyling zip FIle, and I don't know why")
 	}
-	
+
 	fr.RmChild(filename)
 	PandoriaFile.Mutex.Unlock() // Might fail because value doesn't exist
 	return db_key, nil
@@ -91,12 +95,31 @@ type PandoriaFile struct {
 	// Could port lingering but fuck that not rn
 }
 
+type sPandoriaFile struct {
+	fs.Inode
+	Path string
+	// I'd consider adding a mutex but idk how to integrate it with 
+	// Open method
+}
+
+func (pf *sPandoriaFile) Open(ctx context.Context, flags uint32) (fs.FileHandle, uint32, syscall.Errno) {
+	file, f_err := os.Open(pf.Path)
+	if f_err != nil {
+		return nil, 0, 0
+	}
+	handle := fs.NewLoopbackFileFromOS(file)
+	return handle, 0, 0
+
+}
+
 // Every chunk holds 1MiB except the last
+/*
 type PandoriaReader struct {
 	size   uint64
 	chunks map[string]*zip.File
 	index  int64
 }
+*/
 
 // will need more development if Users host large ammount of files
 // prepare for using
@@ -190,44 +213,59 @@ func (pf *PandoriaFile) Read(ctx context.Context, dest []byte, off int64) (fuse.
 // You decided to add error handeling just because why not ig, shit's finna get more complicated
 func (fr *FileRoot) AddFile(ctx context.Context, file_path string, filename string, inodeN uint64) error {
 
-	z_file, err := zip.OpenReader(file_path)
-	z_file.RegisterDecompressor(zstd.ZipMethodWinZip, zstd.ZipDecompressor())
-	if err != nil {
-		return errors.New("Failed to open the Zip file")
-	}
+	switch {
+	case strings.Contains(file_path, ".sPandoria"):
 
-	var file_index map[string]*zip.File = make(map[string]*zip.File)
-	for _, chunk := range z_file.File {
-		_, err := chunk.Open() // just verify if they open so u don't check on reads
+		node := fr.NewPersistentInode(ctx, &sPandoriaFile{Path: file_path},
+			fs.StableAttr{
+				Mode: syscall.S_IFREG,
+				Ino:  1 + inodeN, // set to 2 if it indexes at 0
+			})
+		fr.AddChild(filename, node, false)
+		return nil
+	case strings.Contains(file_path, ".Pandoria"):
+		z_file, err := zip.OpenReader(file_path)
+		z_file.RegisterDecompressor(zstd.ZipMethodWinZip, zstd.ZipDecompressor())
 		if err != nil {
-			return errors.New("Failed to open a Zip chunk")
+			return errors.New("Failed to open the Zip file")
 		}
-		file_index[chunk.FileHeader.Name] = chunk
 
+		var file_index map[string]*zip.File = make(map[string]*zip.File)
+		for _, chunk := range z_file.File {
+			_, err := chunk.Open() // just verify if they open so u don't check on reads
+			if err != nil {
+				return errors.New("Failed to open a Zip chunk")
+			}
+			file_index[chunk.FileHeader.Name] = chunk
+
+		}
+
+		header_b, _ := file_index["header"].Open()
+		defer header_b.Close()
+
+		// ignore errors because chunking does validation internally
+		bytes, _ := io.ReadAll(header_b)
+		chunks, size, err := chunking.Get_size(bytes)
+
+		if err != nil {
+			return errors.New("Failed to get the header File size")
+		}
+
+		node := fr.NewPersistentInode(ctx, &PandoriaFile{
+			Destructor: z_file,
+			File:       file_index,
+			Size:       size,
+			Chunks:     chunks,
+		}, fs.StableAttr{
+			Mode: syscall.S_IFREG,
+			Ino:  1 + inodeN, // set to 2 if it indexes at 0
+		})
+		fr.AddChild(filename, node, false)
+		return nil
+
+	default:
+		return errors.New("The File isn't a Pandoria file somehow?")
 	}
-
-	header_b, _ := file_index["header"].Open()
-	defer header_b.Close()
-
-	// ignore errors because chunking does validation internally
-	bytes, _ := io.ReadAll(header_b)
-	chunks, size, err := chunking.Get_size(bytes)
-
-	if err != nil {
-		return errors.New("Failed to get the header File size")
-	}
-
-	node := fr.NewPersistentInode(ctx, &PandoriaFile{
-		Destructor: z_file,
-		File:       file_index,
-		Size:       size,
-		Chunks:     chunks,
-	}, fs.StableAttr{
-		Mode: syscall.S_IFREG,
-		Ino:  1 + inodeN, // set to 2 if it indexes at 0
-	})
-	fr.AddChild(filename, node, false)
-	return nil
 }
 
 // Should initalize Filesystem with data from database
@@ -264,7 +302,7 @@ func Fuse_server(ctx context.Context) {
 	opts := &fs.Options{}
 	opts.Debug = *debug
 	server, err := fs.Mount(pandoria_dir, &FileRoot{}, opts)
-	
+
 	if err != nil {
 		log.Fatalf("Mount fail %v\n", err)
 	}
@@ -272,12 +310,11 @@ func Fuse_server(ctx context.Context) {
 
 	//<-ctx.Done()
 	//Unmount_Fuse(server)
-	
+
 	// Doesn't work you have to handle the OS signal
 	// defer server.Unmount()
 }
 
-
-func Unmount_Fuse(server *fuse.Server){
+func Unmount_Fuse(server *fuse.Server) {
 	server.Unmount()
 }
