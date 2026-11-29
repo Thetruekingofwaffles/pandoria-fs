@@ -44,7 +44,7 @@ func DB_init() *gorm.DB {
 	return db
 }
 
-func Create_file(CID string, filename string, inode int, tag1 string, tag2 string, tag3 string) file {
+func Create_file(CID string, filename string, tag1 string, tag2 string, tag3 string) file {
 
 	File := file{
 		CID:      CID,

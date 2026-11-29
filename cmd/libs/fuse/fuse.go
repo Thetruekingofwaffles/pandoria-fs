@@ -292,6 +292,8 @@ var _ = (fs.NodeOnAdder)((*FileRoot)(nil))
 var user_home_dir, _ = os.UserHomeDir()
 var pandoria_dir string = user_home_dir + "/Pandoria"
 
+var Root_node = &FileRoot{}
+
 // Should start the fuse server, you may move this into a seperate module if it overcomplicates
 // Will likely take a context and a channel
 func Fuse_server(ctx context.Context) {
@@ -301,7 +303,7 @@ func Fuse_server(ctx context.Context) {
 
 	opts := &fs.Options{}
 	opts.Debug = *debug
-	server, err := fs.Mount(pandoria_dir, &FileRoot{}, opts)
+	server, err := fs.Mount(pandoria_dir, Root_node, opts)
 
 	if err != nil {
 		log.Fatalf("Mount fail %v\n", err)
@@ -317,4 +319,10 @@ func Fuse_server(ctx context.Context) {
 
 func Unmount_Fuse(server *fuse.Server) {
 	server.Unmount()
+}
+
+// Adds a File to FileRoot, makes it available to Filesystem
+func AddF(ctx context.Context, file_path string, filename string, inodeN uint64) error {
+	err := Root_node.AddFile(ctx, file_path, filename, inodeN)
+	return err
 }
