@@ -20,7 +20,7 @@ This is my first serious project so my code may not be the cleanest everywhere a
 
 ## Policy on AI
 
-### I don't mind if people use AI to read heavy documentation, help them understand my code, or help them debug, but I have a no Copy Pasting policy
+### I don't mind if people use AI to read heavy documentation, help them understand my code, or help them debug, but I have a no Copy Pasting policy. Implement it using your own code (even if it's mediocre, it's cool if you understand it and comment it and stuff), use it as a basis not as the solution.
 
 My code is Messy but I can at least understand it, if I'm gonna have contributions I'd rather actually get to know you and improve as a developer and if there are a lot of commits from AI that aren't audited stuff will get complicated.
 
