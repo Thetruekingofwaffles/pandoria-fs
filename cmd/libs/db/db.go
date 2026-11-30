@@ -29,10 +29,12 @@ type FuseFile struct {
 	//all attributes should be the same
 }
 
-var db, og_error = gorm.Open(sqlite.Open("./pandoria.db"), &gorm.Config{})
+var db = DB_init()
 
 // For use in initalization
 func DB_init() *gorm.DB {
+	db, og_error := gorm.Open(sqlite.Open("./pandoria.db"), &gorm.Config{})
+
 	if og_error != nil {
 		panic("Something went catostrophically wrong initalizing the database")
 	}
