@@ -15,7 +15,7 @@ import (
 
 	"github.com/Thetruekingofwaffles/pandoria-fs/cmd/libs/chunking"
 	"github.com/Thetruekingofwaffles/pandoria-fs/cmd/libs/db"
-	"github.com/Thetruekingofwaffles/pandoria-fs/cmd/libs/fuse"
+	fuse "github.com/Thetruekingofwaffles/pandoria-fs/cmd/libs/fuse_api"
 )
 
 // You're going to run a FUSE mount, Peer to Peer Client, and a a webserver that replies to Signal interrupts and requests

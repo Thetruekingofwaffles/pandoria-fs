@@ -1,4 +1,5 @@
 package fuse
+// low level API
 
 import (
 
@@ -9,17 +10,17 @@ import (
 	b "bytes"
 	"context"
 	"errors"
-	"flag"
+	
 	"io"
-	"log"
+	
 	"os"
-	"os/exec"
+	
 	"strconv"
 	"strings"
 	"sync"
 	"syscall"
 
-	"github.com/Thetruekingofwaffles/pandoria-fs/cmd/libs/chunking"
+	"github.com/Thetruekingofwaffles/pandoria-fs/cmd/libs/shared"
 	"github.com/Thetruekingofwaffles/pandoria-fs/cmd/libs/db"
 	"github.com/hanwen/go-fuse/v3/fs"
 	"github.com/hanwen/go-fuse/v3/fuse"
@@ -209,6 +210,10 @@ func (pf *PandoriaFile) Read(ctx context.Context, dest []byte, off int64) (fuse.
 	}
 }
 
+
+
+
+
 // Adds a file, use it to add Files to FileRoot, abstracts stuff. Maps the FIles to it
 // You decided to add error handeling just because why not ig, shit's finna get more complicated
 func (fr *FileRoot) AddFile(ctx context.Context, file_path string, filename string, inodeN uint64) error {
@@ -245,7 +250,7 @@ func (fr *FileRoot) AddFile(ctx context.Context, file_path string, filename stri
 
 		// ignore errors because chunking does validation internally
 		bytes, _ := io.ReadAll(header_b)
-		chunks, size, err := chunking.Get_size(bytes)
+		chunks, size, err := shared.Get_size(bytes)
 
 		if err != nil {
 			return errors.New("Failed to get the header File size")
@@ -289,40 +294,3 @@ func (r *FileRoot) Getattr(ctx context.Context, fh fs.FileHandle, out *fuse.Attr
 var _ = (fs.NodeGetattrer)((*FileRoot)(nil))
 var _ = (fs.NodeOnAdder)((*FileRoot)(nil))
 
-var user_home_dir, _ = os.UserHomeDir()
-var pandoria_dir string = user_home_dir + "/Pandoria"
-
-var Root_node = &FileRoot{}
-
-// Should start the fuse server, you may move this into a seperate module if it overcomplicates
-// Will likely take a context and a channel
-func Fuse_server(ctx context.Context) {
-
-	exec.Command("fusermount", "-zu", pandoria_dir).Run()
-	debug := flag.Bool("debug", false, "print debug data")
-
-	opts := &fs.Options{}
-	opts.Debug = *debug
-	server, err := fs.Mount(pandoria_dir, Root_node, opts)
-
-	if err != nil {
-		log.Fatalf("Mount fail %v\n", err)
-	}
-	server.Wait() // You'll get the rest of it working another time, you'll just manually force unmount on reboots
-
-	//<-ctx.Done()
-	//Unmount_Fuse(server)
-
-	// Doesn't work you have to handle the OS signal
-	// defer server.Unmount()
-}
-
-func Unmount_Fuse(server *fuse.Server) {
-	server.Unmount()
-}
-
-// Adds a File to FileRoot, makes it available to Filesystem
-func AddF(ctx context.Context, file_path string, filename string, inodeN uint64) error {
-	err := Root_node.AddFile(ctx, file_path, filename, inodeN)
-	return err
-}

@@ -1,0 +1,54 @@
+package shared
+
+import(
+	"encoding/json/v2"
+	"errors"
+)
+
+const mib uint32 = 1048576
+
+// Try to stop the import cycle
+
+// needs less padding and stuff
+// Consider doing Json, it'll just be read normally and be treated normal
+// You can use String if you're serializing it into a human readable format like JSON
+type Header struct {
+	Version string //`toml:"version" comment:"Don't edit me"`
+
+	Total_chunks uint64 //`toml:"total_chunks" comment:"I determine the ammount of chunks, don't edit me"` // 8 bytes 0-7 <- unnecessary now, the max amount of chunks in this version will always be 8192 <=
+
+	// Size of final chunk
+	Straggler_size uint64 //`toml:"last_chunk" comment:"I tell the parser where the last chunk is don't edit me"`
+
+	//base 64 encoded byte array of the tree
+	Merkleproofs string //`toml:"merkle_proofs" comment:"I make sure no one diddled your chunks, don't touch me plz :("`
+}
+
+// Says size of the actual file encapsulated
+func (h *Header) Size() (uint64, uint64) {
+	return h.Total_chunks, ((h.Total_chunks - 1) * uint64(mib)) + h.Straggler_size
+}
+
+// convert to Json then do it
+// probably should be an interface
+func Get_size(bytes []byte) (uint64, uint64, error) {
+	var Header = Header{}
+
+	err := json.Unmarshal(bytes, &Header)
+	if err != nil {
+		return 0, 0, errors.New("Not a valid Header")
+	}
+
+	chunks, size := Header.Size()
+
+	return chunks, size, nil
+}
+
+// swap to Json after upgrading distro
+func (h *Header) JSONFY() ([]byte, error) {
+	write_me, error := json.Marshal(h)
+	if error != nil {
+		return []byte{0, 0, 0}, error
+	}
+	return write_me, error
+}
