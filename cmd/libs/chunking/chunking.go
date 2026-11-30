@@ -10,16 +10,17 @@ import (
 	b64 "encoding/base64"
 	"encoding/binary"
 	"fmt"
+
+	"github.com/Thetruekingofwaffles/pandoria-fs/cmd/libs/db"
 	fuse "github.com/Thetruekingofwaffles/pandoria-fs/cmd/libs/fuse_api"
 	"github.com/Thetruekingofwaffles/pandoria-fs/cmd/libs/shared"
-	"github.com/Thetruekingofwaffles/pandoria-fs/cmd/libs/db"
 	"github.com/cbergoon/merkletree"
 	mt "github.com/cbergoon/merkletree"
 
 	//toml "github.com/pelletier/go-toml/v2"
 
 	//"strings"
-	
+
 	"errors"
 	"io"
 	"math/rand"
@@ -49,8 +50,6 @@ const max_file_size uint64 = (1024 * 1024 * 1024) * 8 // + 8
 // Change this when significant changes happen
 const version string = "0.0.1"
 const header_filename string = "header.json"
-
-
 
 // Chunk of an original file that's labeled
 // Validate the hash against the bytes
@@ -153,7 +152,12 @@ func Baby_payload(w http.ResponseWriter, r *http.Request) {
 	filename = ".pandoria/files/" + filename + ".sPandoria" //+ filepath.Ext(sql_filename)
 	os.WriteFile(filename, buf, 0644)
 	id := db.Create_file(filename, db_filename, tag_validator(tag1), tag_validator(tag2), tag_validator(tag3))
-	fuse.AddF(context.Background(), filename, db_filename, uint64(id.ID))
+	fuse_err := fuse.AddF(context.Background(), filename, db_filename, uint64(id.ID))
+
+	if fuse_err != nil {
+		http_err_gen(w, errors.New("Fuse failed somewhere"))
+		return
+	}
 
 	fmt.Fprintf(w, `
 		File transferred sucessfuly	`)
@@ -194,10 +198,16 @@ func tree_decoder(tree string) ([]byte, error) {
 
 // curl --request HOSTFILE localhost:8080/pandoria
 // or -X
-// for files under a 1 MiB this is redundant, use another algorithm nigga, just a simple hash should suffice
+// needs heavy refactory
 // Need to add the tags in here too maybe
 func Large_file_maker(w http.ResponseWriter, r *http.Request) {
 	var error error
+	var tag1 string
+	var tag2 string
+	var tag3 string
+	var nfirst_read = false
+	var db_filename string
+
 	file := os.NewFile(1, ("./.pandoria/tmp/"+string(rand.Int31()))+".pandoria")
 	good_file := false
 	defer remove_bad_file(good_file, file.Name())
@@ -214,30 +224,50 @@ func Large_file_maker(w http.ResponseWriter, r *http.Request) {
 	}
 	var index uint64
 	var lingering uint64
-	buf := make([]byte, 1<<20)
+	buf := make([]byte, 0, 1<<20) // added 0 and a capacity so you the length actualy correlates to lingering
 	hashes := []mt.Content{}
 	for {
 		chunk_me, error := reader.NextPart()
 		if error != nil {
-			if error == io.EOF {
-				lingering = uint64(len(buf))
+			if error == io.EOF { // if the buffer isn't completely full then you tell it where to stop early basically I think, may have fixed a bug
+				if len(buf) != 1<<20 {
+					lingering = uint64(len(buf))
+				}
 				break
 			} else {
 				http_err_gen(w, error)
 				return
 			}
 		}
-		chunk_me.Read(buf)
-		zip_me := make_payload(&index, [mib]byte(buf[0:mib]))
-		error = zip_me.ToZip(zipp)
 
-		if error != nil {
-			http_err_gen(w, error)
+		switch {
+		case chunk_me.FormName() == "tag1":
+			tag1 = chunk_me.FileName()
+		case chunk_me.FormName() == "tag2":
+			tag2 = chunk_me.FileName()
+		case chunk_me.FormName() == "tag3":
+			tag3 = chunk_me.FileName()
+		case chunk_me.FormName() == "file":
+			if nfirst_read == false {
+				nfirst_read = true
+				db_filename = chunk_me.FileName()
+			}
+			chunk_me.Read(buf)
+			zip_me := make_payload(&index, [mib]byte(buf[0:mib]))
+			error = zip_me.ToZip(zipp)
+
+			if error != nil {
+				http_err_gen(w, error)
+				return
+			}
+			hashes = append(hashes, zip_me)
+
+			index++
+		default: 
+			http_err_gen(w, errors.New("Wasn't a file or a tag, you gave me shitty input"))
 			return
 		}
-		hashes = append(hashes, zip_me)
 
-		index++
 	}
 	tree, error := merkletree.NewTreeWithOptions(hashes, merkletree.WithRFC6962())
 	//mroot := tree.MerkleRoot()
@@ -280,14 +310,24 @@ func Large_file_maker(w http.ResponseWriter, r *http.Request) {
 
 	blake_hash := blake3.Sum256(jsonn)
 
-	final := b64.RawURLEncoding.EncodeToString(blake_hash[:])
+	final := "./.pandoria/files/"+ b64.RawURLEncoding.EncodeToString(blake_hash[:]) + ".Pandoria"
 	// labels it as a standard PandoriaFile > 1 MiB
-	error = os.Rename(file.Name(), "./.pandoria/files/"+final+".Pandoria")
+	error = os.Rename(file.Name(), final)
 	// or just error the result is the same atp but for security do the other
 	if error != nil {
 		http_err_gen(w, error)
 		return
 	}
+
+
+	id := db.Create_file(final, db_filename, tag_validator(tag1), tag_validator(tag2), tag_validator(tag3))
+	fuse_err := fuse.AddF(context.Background(), final, db_filename, uint64(id.ID))
+
+	if fuse_err != nil {
+		http_err_gen(w, errors.New("Fuse failed somewhere"))
+		return
+	}
+	
 	good_file = true
 	fmt.Fprintf(w, `
 		File transferred sucessfuly	`)
