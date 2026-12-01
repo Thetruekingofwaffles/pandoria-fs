@@ -22,7 +22,7 @@ var Root_node = &fuse.FileRoot{}
 
 // Should start the fuse server, you may move this into a seperate module if it overcomplicates
 // Will likely take a context and a channel
-func Fuse_server(ctx context.Context) {
+func Fuse_server(ctx context.Context, stop context.CancelFunc) {
 
 	exec.Command("fusermount", "-zu", pandoria_dir).Run()
 	debug := flag.Bool("debug", false, "print debug data")
@@ -34,8 +34,10 @@ func Fuse_server(ctx context.Context) {
 	if err != nil {
 		log.Fatalf("Mount fail %v\n", err)
 	}
-	server.Wait() // You'll get the rest of it working another time, you'll just manually force unmount on reboots
 
+	go Unmount_Fuse(ctx, server, stop) // Unmounts when ready
+	server.Wait() // You'll get the rest of it working another time, you'll just manually force unmount on reboots
+	
 	//<-ctx.Done()
 	//Unmount_Fuse(server)
 
@@ -43,8 +45,10 @@ func Fuse_server(ctx context.Context) {
 	// defer server.Unmount()
 }
 
-func Unmount_Fuse(server *vf3.Server) {
+func Unmount_Fuse(ctx context.Context, server *vf3.Server, stop context.CancelFunc) {
+	<- ctx.Done()
 	server.Unmount()
+	defer stop()
 }
 
 // Adds a File to FileRoot, makes it available to Filesystem

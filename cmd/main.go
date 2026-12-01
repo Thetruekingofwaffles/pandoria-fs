@@ -4,25 +4,33 @@ package main
 import (
 	//"fmt"
 	"os"
+	"os/signal"
+	"syscall"
+
 	//"testing"
 	//"github.com/stretchr/testify/assert"
 	//"errors"
 	//"github.com/Thetruekingofwaffles/pandoria/cmd/chunking"
 
-	"fmt"
 	"context"
+	"fmt"
 	"net/http"
 
 	"github.com/Thetruekingofwaffles/pandoria-fs/cmd/libs/chunking"
-	"github.com/Thetruekingofwaffles/pandoria-fs/cmd/libs/db"
+	
+	//"github.com/Thetruekingofwaffles/pandoria-fs/cmd/libs/db"
 	fuse "github.com/Thetruekingofwaffles/pandoria-fs/cmd/libs/fuse_api"
 )
 
 // You're going to run a FUSE mount, Peer to Peer Client, and a a webserver that replies to Signal interrupts and requests
 func main() {
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM) 
+	// will likely pass this into a Peer to Peer engine too for stopping
+	
 	os.RemoveAll("./.pandoria/tmp/") // clear temp directory on restart
-	db.DB_init()                     //always run this first
 
+	go fuse.Fuse_server(ctx, stop) // never returns is blcoking
+	
 	mux := http.NewServeMux()
 	mux.HandleFunc("/", handleRoot)
 	mux.HandleFunc("/pandoria", handlePandoria)
@@ -30,9 +38,12 @@ func main() {
 	mux.HandleFunc("POST /pandoria/large", chunking.Large_file_maker)
 
 	mux.HandleFunc("/settings", handleSettings)
+	
 	fmt.Println("Server listening to 8080")
-	http.ListenAndServe("127.0.0.1:8080", mux)
-	fuse.Fuse_server(context.Background()) // Context will eventually be more substantive
+	http.ListenAndServe("127.0.0.1:8080", mux) // blocking
+	
+	
+
 }
 
 // A help function
