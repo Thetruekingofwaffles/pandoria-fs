@@ -8,6 +8,7 @@ import (
 	"flag"
 	"log"
 	"os"
+	//"fmt"
 	"context"
 	fs "github.com/hanwen/go-fuse/v3/fs"
 	vf3 "github.com/hanwen/go-fuse/v3/fuse"
@@ -36,6 +37,7 @@ func Fuse_server(ctx context.Context, stop context.CancelFunc) {
 	}
 
 	go Unmount_Fuse(ctx, server, stop) // Unmounts when ready
+	exec.Command("notify-send", "-u", "normal", "Pandoria", "Pandoria Mount activated presumably?")
 	server.Wait() // You'll get the rest of it working another time, you'll just manually force unmount on reboots
 	
 	//<-ctx.Done()

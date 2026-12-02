@@ -9,12 +9,13 @@ import (
 	"context"
 	b64 "encoding/base64"
 	"encoding/binary"
+	"encoding/json"
 	"fmt"
 
 	"github.com/Thetruekingofwaffles/pandoria-fs/cmd/libs/db"
 	fuse "github.com/Thetruekingofwaffles/pandoria-fs/cmd/libs/fuse_api"
 	"github.com/Thetruekingofwaffles/pandoria-fs/cmd/libs/shared"
-	"github.com/cbergoon/merkletree"
+
 	mt "github.com/cbergoon/merkletree"
 
 	//toml "github.com/pelletier/go-toml/v2"
@@ -51,6 +52,8 @@ const max_file_size uint64 = (1024 * 1024 * 1024) * 8 // + 8
 const version string = "0.0.1"
 const header_filename string = "header.json"
 
+var user_home_dir, _ = os.UserHomeDir()
+
 // Chunk of an original file that's labeled
 // Validate the hash against the bytes
 // You will pad TF outta this bitch and make it constant
@@ -69,6 +72,19 @@ type payload struct {
 	Bytes [mib]byte // the payload to be concatenated
 	//the rest of the bytes are padding
 }
+
+func (payload *payload) MarshalBinary() ([]byte, error) {
+	decode, _ := b64.RawURLEncoding.DecodeString(string(payload.Hash[:]))
+	return decode, nil
+}
+func (payload *payload) UnmarshalBinary(data []byte) error {
+	var buf []byte = make([]byte, 43)
+	b64.RawURLEncoding.Encode(data, buf)
+	payload.Hash = [43]byte(buf)
+	
+	 return nil
+}
+
 
 // Should be impossible to fail
 // If it fails be concerned
@@ -141,7 +157,14 @@ func Baby_payload(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, error.Error(), http.StatusBadRequest)
 		return
 	}
-	file.Read(buf)
+
+	num, err := file.Read(buf)
+
+	if num <= 0 || err != nil {
+		http_err_gen(w, errors.New("FAILED TO READ BUFFER"))
+		return
+	}
+
 	tag1 = r.FormValue("tag1")
 	tag2 = r.FormValue("tag2")
 	tag3 = r.FormValue("tag3")
@@ -149,8 +172,14 @@ func Baby_payload(w http.ResponseWriter, r *http.Request) {
 	blake_256_hash := blake3.Sum256(buf)
 
 	filename := b64.RawURLEncoding.EncodeToString(blake_256_hash[:])
-	filename = ".pandoria/files/" + filename + ".sPandoria" //+ filepath.Ext(sql_filename)
-	os.WriteFile(filename, buf, 0644)
+	filename = "./.pandoria/files/" + filename + ".sPandoria" //+ filepath.Ext(sql_filename)
+	ferr := shared.WriteFile(filename, buf, 0644)
+
+	if ferr != nil {
+		http_err_gen(w, errors.New("FAILED TO SAVE FILE\n"+ferr.Error()))
+		return
+	}
+
 	id := db.Create_file(filename, db_filename, tag_validator(tag1), tag_validator(tag2), tag_validator(tag3))
 	fuse_err := fuse.AddF(context.Background(), filename, db_filename, uint64(id.ID))
 
@@ -173,34 +202,12 @@ func make_payload(index *uint64, load [mib]byte) payload {
 	return save_me
 }
 
-func tree_encoder(tree *mt.MerkleTree) (string, error) {
-	bytebuffer := make([]byte, 32)
-	buffer := bytes.NewBuffer(bytebuffer)
-	var error error = binary.Write(buffer, binary.LittleEndian, tree)
-
-	if error != nil {
-		return "", error
-	}
-
-	return b64.RawURLEncoding.EncodeToString(buffer.Bytes()[:]), nil
-
-}
-
-func tree_decoder(tree string) ([]byte, error) {
-	var array []byte = []byte{1, 2, 3} // placeholder
-
-	data, err := b64.RawURLEncoding.DecodeString(tree)
-	if err != nil {
-		return array, errors.New("Failed to decode string")
-	}
-	return data, nil
-}
-
 // curl --request HOSTFILE localhost:8080/pandoria
 // or -X
 // needs heavy refactory
 // Need to add the tags in here too maybe
 func Large_file_maker(w http.ResponseWriter, r *http.Request) {
+	mt.RegisterContent(payload{})
 	var error error
 	var tag1 string
 	var tag2 string
@@ -263,13 +270,14 @@ func Large_file_maker(w http.ResponseWriter, r *http.Request) {
 			hashes = append(hashes, zip_me)
 
 			index++
-		default: 
+		default:
 			http_err_gen(w, errors.New("Wasn't a file or a tag, you gave me shitty input"))
 			return
 		}
 
 	}
-	tree, error := merkletree.NewTreeWithOptions(hashes, merkletree.WithRFC6962())
+
+	tree, error := mt.NewTreeWithOptions(hashes, mt.WithRFC6962())
 	//mroot := tree.MerkleRoot()
 
 	if error != nil {
@@ -277,13 +285,17 @@ func Large_file_maker(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	wrap_tree, error := tree_encoder(tree)
+	wrap_tree, error := json.Marshal(tree)
 	if error != nil {
-		http_err_gen(w, errors.New("Failed to encode tree"))
+		http_err_gen(w, errors.New("Failed to encode tree\n"+error.Error()))
 		return
 	}
 
-	var header shared.Header = shared.Header{version, (index + 1), lingering, wrap_tree}
+	var header shared.Header = shared.Header{Version: version,
+		Total_chunks:   (index + 1),
+		Straggler_size: lingering,
+		Merkleproofs:   string(wrap_tree),
+	}
 
 	jsonn, error := header.JSONFY()
 
@@ -310,7 +322,7 @@ func Large_file_maker(w http.ResponseWriter, r *http.Request) {
 
 	blake_hash := blake3.Sum256(jsonn)
 
-	final := "./.pandoria/files/"+ b64.RawURLEncoding.EncodeToString(blake_hash[:]) + ".Pandoria"
+	final := "./.pandoria/files/" + b64.RawURLEncoding.EncodeToString(blake_hash[:]) + ".Pandoria"
 	// labels it as a standard PandoriaFile > 1 MiB
 	error = os.Rename(file.Name(), final)
 	// or just error the result is the same atp but for security do the other
@@ -319,7 +331,6 @@ func Large_file_maker(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-
 	id := db.Create_file(final, db_filename, tag_validator(tag1), tag_validator(tag2), tag_validator(tag3))
 	fuse_err := fuse.AddF(context.Background(), final, db_filename, uint64(id.ID))
 
@@ -327,7 +338,7 @@ func Large_file_maker(w http.ResponseWriter, r *http.Request) {
 		http_err_gen(w, errors.New("Fuse failed somewhere"))
 		return
 	}
-	
+
 	good_file = true
 	fmt.Fprintf(w, `
 		File transferred sucessfuly	`)

@@ -28,9 +28,90 @@ import (
 )
 
 
+var _ = (fs.NodeGetattrer)((*FileRoot)(nil))
+var _ = (fs.NodeOnAdder)((*FileRoot)(nil))
+
 type FileRoot struct {
 	fs.Inode
 	// Mutex sync.RWMutex
+}
+
+// Adds a file, use it to add Files to FileRoot, abstracts stuff. Maps the FIles to it
+// You decided to add error handeling just because why not ig, shit's finna get more complicated
+func (fr *FileRoot) AddFile(ctx context.Context, file_path string, filename string, inodeN uint64) error {
+
+	switch {
+	case strings.Contains(file_path, ".sPandoria"):
+
+		node := fr.NewPersistentInode(ctx, &sPandoriaFile{Path: file_path},
+			fs.StableAttr{
+				Mode: syscall.S_IFREG | 0555,
+				Ino:  1 + inodeN, // set to 2 if it indexes at 0
+			})
+		fr.AddChild(filename, node, false)
+		return nil
+	case strings.Contains(file_path, ".Pandoria"):
+		z_file, err := zip.OpenReader(file_path)
+		z_file.RegisterDecompressor(zstd.ZipMethodWinZip, zstd.ZipDecompressor())
+		if err != nil {
+			return errors.New("Failed to open the Zip file")
+		}
+
+		var file_index map[string]*zip.File = make(map[string]*zip.File)
+		for _, chunk := range z_file.File {
+			_, err := chunk.Open() // just verify if they open so u don't check on reads
+			if err != nil {
+				return errors.New("Failed to open a Zip chunk")
+			}
+			file_index[chunk.FileHeader.Name] = chunk
+
+		}
+
+		header_b, _ := file_index["header"].Open()
+		defer header_b.Close()
+
+		// ignore errors because chunking does validation internally
+		bytes, _ := io.ReadAll(header_b)
+		chunks, size, err := shared.Get_size(bytes)
+
+		if err != nil {
+			return errors.New("Failed to get the header File size")
+		}
+
+		node := fr.NewPersistentInode(ctx, &PandoriaFile{
+			Destructor: z_file,
+			File:       file_index,
+			Size:       size,
+			Chunks:     chunks,
+		}, fs.StableAttr{
+			Mode: syscall.S_IFREG | 0555,
+			Ino:  1 + inodeN, // set to 2 if it indexes at 0
+		})
+		fr.AddChild(filename, node, false)
+		return nil
+
+	default:
+		return errors.New("The File isn't a Pandoria file somehow?")
+	}
+}
+
+// Should initalize Filesystem with data from database
+func (fr *FileRoot) OnAdd(ctx context.Context) {
+	loop_us := db.Get_Files()
+
+	for _, v := range loop_us {
+		filename, file_path, inode := v.BuildFilesystem()
+
+		// Not ready yet, rengineer Chunking filenames
+		fr.AddFile(ctx, file_path, filename, uint64(inode))
+	}
+
+}
+
+func (r *FileRoot) Getattr(ctx context.Context, fh fs.FileHandle, out *fuse.AttrOut) syscall.Errno {
+	out.Mode = 0555 // 0755
+	
+	return 0
 }
 
 /*
@@ -85,16 +166,7 @@ func (fr *FileRoot) Rename(filename string, new_name string) (uint64, error) {
 
 // Make a loopback file for Pandoriafiles <= 1MiB
 
-type PandoriaFile struct {
-	fs.Inode
-	Destructor *zip.ReadCloser // exists for cleaning up in deletion
-	Mutex      sync.RWMutex
-	File       map[string]*zip.File
-	//Filename string
-	Size   uint64
-	Chunks uint64
-	// Could port lingering but fuck that not rn
-}
+
 
 type sPandoriaFile struct {
 	fs.Inode
@@ -113,14 +185,37 @@ func (pf *sPandoriaFile) Open(ctx context.Context, flags uint32) (fs.FileHandle,
 
 }
 
-// Every chunk holds 1MiB except the last
-/*
-type PandoriaReader struct {
-	size   uint64
-	chunks map[string]*zip.File
-	index  int64
+func (r *sPandoriaFile) Getattr(ctx context.Context, fh fs.FileHandle, out *fuse.AttrOut) syscall.Errno {
+	file_info, err := os.Lstat(r.Path)
+	if err != nil{
+		out.Mode = 0555
+		return 0
+	}
+	
+	out.Mode = 0555 // 0755
+	out.Size = uint64(file_info.Size())
+	return 0
+	
 }
-*/
+
+type PandoriaFile struct {
+	fs.Inode
+	Destructor *zip.ReadCloser // exists for cleaning up in deletion
+	Mutex      sync.RWMutex
+	File       map[string]*zip.File
+	//Filename string
+	Size   uint64
+	Chunks uint64
+	// Could port lingering but fuck that not rn
+}
+
+// Will continue to add attributes to make the FUSE system metadata better
+func (r *PandoriaFile) Getattr(ctx context.Context, fh fs.FileHandle, out *fuse.AttrOut) syscall.Errno {
+	out.Mode = 0555 // 0755
+	out.Size = r.Size
+	return 0
+	
+}
 
 // will need more development if Users host large ammount of files
 // prepare for using
@@ -214,83 +309,7 @@ func (pf *PandoriaFile) Read(ctx context.Context, dest []byte, off int64) (fuse.
 
 
 
-// Adds a file, use it to add Files to FileRoot, abstracts stuff. Maps the FIles to it
-// You decided to add error handeling just because why not ig, shit's finna get more complicated
-func (fr *FileRoot) AddFile(ctx context.Context, file_path string, filename string, inodeN uint64) error {
 
-	switch {
-	case strings.Contains(file_path, ".sPandoria"):
 
-		node := fr.NewPersistentInode(ctx, &sPandoriaFile{Path: file_path},
-			fs.StableAttr{
-				Mode: syscall.S_IFREG,
-				Ino:  1 + inodeN, // set to 2 if it indexes at 0
-			})
-		fr.AddChild(filename, node, false)
-		return nil
-	case strings.Contains(file_path, ".Pandoria"):
-		z_file, err := zip.OpenReader(file_path)
-		z_file.RegisterDecompressor(zstd.ZipMethodWinZip, zstd.ZipDecompressor())
-		if err != nil {
-			return errors.New("Failed to open the Zip file")
-		}
 
-		var file_index map[string]*zip.File = make(map[string]*zip.File)
-		for _, chunk := range z_file.File {
-			_, err := chunk.Open() // just verify if they open so u don't check on reads
-			if err != nil {
-				return errors.New("Failed to open a Zip chunk")
-			}
-			file_index[chunk.FileHeader.Name] = chunk
-
-		}
-
-		header_b, _ := file_index["header"].Open()
-		defer header_b.Close()
-
-		// ignore errors because chunking does validation internally
-		bytes, _ := io.ReadAll(header_b)
-		chunks, size, err := shared.Get_size(bytes)
-
-		if err != nil {
-			return errors.New("Failed to get the header File size")
-		}
-
-		node := fr.NewPersistentInode(ctx, &PandoriaFile{
-			Destructor: z_file,
-			File:       file_index,
-			Size:       size,
-			Chunks:     chunks,
-		}, fs.StableAttr{
-			Mode: syscall.S_IFREG,
-			Ino:  1 + inodeN, // set to 2 if it indexes at 0
-		})
-		fr.AddChild(filename, node, false)
-		return nil
-
-	default:
-		return errors.New("The File isn't a Pandoria file somehow?")
-	}
-}
-
-// Should initalize Filesystem with data from database
-func (fr *FileRoot) OnAdd(ctx context.Context) {
-	loop_us := db.Get_Files()
-
-	for _, v := range loop_us {
-		filename, file_path, inode := v.BuildFilesystem()
-
-		// Not ready yet, rengineer Chunking filenames
-		fr.AddFile(ctx, file_path, filename, uint64(inode))
-	}
-
-}
-
-func (r *FileRoot) Getattr(ctx context.Context, fh fs.FileHandle, out *fuse.AttrOut) syscall.Errno {
-	out.Mode = 0555 // 0755
-	return 0
-}
-
-var _ = (fs.NodeGetattrer)((*FileRoot)(nil))
-var _ = (fs.NodeOnAdder)((*FileRoot)(nil))
 

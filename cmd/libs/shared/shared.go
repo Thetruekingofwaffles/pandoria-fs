@@ -3,6 +3,8 @@ package shared
 import(
 	"encoding/json/v2"
 	"errors"
+	"os"
+	"path/filepath"
 )
 
 const mib uint32 = 1048576
@@ -51,4 +53,23 @@ func (h *Header) JSONFY() ([]byte, error) {
 		return []byte{0, 0, 0}, error
 	}
 	return write_me, error
+}
+
+// Creates a file in a directory and makes the directory
+// if it doesn't exist
+// Apparently in go it doesn't automatically do this you manually have to.
+func WriteFile(path string, data []byte, perm os.FileMode) error {
+	dir := filepath.Dir(path)
+	f_err := os.MkdirAll(dir, perm)
+
+	if f_err != nil {
+		return errors.New("Failed to create directories:\n" + f_err.Error())
+	}
+
+	f_err = os.WriteFile(path, data, perm)
+	if f_err != nil {
+		return errors.New("Failed to Write File\n" + f_err.Error())
+	}
+
+	return nil
 }
