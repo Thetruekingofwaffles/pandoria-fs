@@ -38,7 +38,7 @@ import (
 )
 
 // Size of a Megabyte
-const mib uint32 = 1048576
+const mib uint32 = 1048576 // 1 << 20
 
 // Size of Blake3 256 hash encoded into Base64
 // 44 Charscters all ASCII url valid
@@ -209,7 +209,7 @@ func make_payload(index *uint64, load [mib]byte) payload {
 func Large_file_maker(w http.ResponseWriter, r *http.Request) {
 	//mt.RegisterContent(payload{})
 
-	var err error
+	//var err error
 	var tag1 string
 	var tag2 string
 	var tag3 string
@@ -225,54 +225,50 @@ func Large_file_maker(w http.ResponseWriter, r *http.Request) {
 	defer remove_bad_file(&good_file, file.Name())
 	zipp := zip.NewWriter(file)
 	compress := zstd.ZipCompressor(zstd.WithWindowSize(1<<20), zstd.WithEncoderCRC(false))
+
 	zipp.RegisterCompressor(zstd.ZipMethodWinZip, compress)
-
-	r.Body = http.MaxBytesReader(w, r.Body, 8<<30)
-	reader, err := r.MultipartReader()
-
-	if err != nil {
-		http_err_gen(w, err)
-		return
-	}
 	var index uint64
-	var r_err error
+	//var r_err error
 	var lingering uint64
 	buf := make([]byte, 1<<20) // added 0 and a capacity so you the length actualy correlates to lingering
 	hashes := []mt.Content{}
 
+	r.Body = http.MaxBytesReader(w, r.Body, 8<<30)
+	defer r.Body.Close()
+	
+	parameters := r.URL.Query()
+	tag1 = parameters.Get("tag1")
+	tag2 = parameters.Get("tag2")
+	tag3 = parameters.Get("tag3")
+	
+	db_filename = parameters.Get("filename")
+	if db_filename == "" {
+		http_err_gen(w, errors.New("There is no filename"))
+		return
+	}
+
+	// add a flag to determine if the chunks should be compressed or not via filename, make seperate zipping algorithm too
+
+	
 	for {
-		chunk_me, chunk_error := reader.NextPart()
-		if chunk_error != nil {
-			if chunk_error == io.EOF { // if the buffer isn't completely full then you tell it where to stop early basically I think, may have fixed a bug
-				if len(buf) != 1<<20 {
-					lingering = uint64(len(buf))
-				}
-				break
-			} else {
-				http_err_gen(w, errors.New("Error reading file\n"+r_err.Error()))
-				return
-			}
+		n, err := io.ReadFull(r.Body, buf)
+
+		if n > 0 {
+			bytes := [mib]byte(buf[:])
+			var payload payload = make_payload(&index, bytes)
+			payload.ToZip(zipp)
+			hashes = append(hashes, payload)
 		}
 
-		db_filename = chunk_me.FileName()
-
-		lingeringg, errr := chunk_me.Read(buf)
-		if lingeringg != 0 {
-			lingering = uint64(lingeringg)
-			r_err = errr
-
-			zip_me := make_payload(&index, [mib]byte(buf[:]))
-			err = zip_me.ToZip(zipp)
-
-			if err != nil {
-				http_err_gen(w, err)
-				return
-			}
-
-			hashes = append(hashes, zip_me)
-			index++
+		if err == io.EOF || err == io.ErrUnexpectedEOF {
+			lingering = uint64(n)
+			break
+		} else if err != nil {
+			http_err_gen(w, errors.New("Failed to zip chunk\n"+err.Error()))
+			return
 		}
 
+		index++
 	}
 
 	tree, error := mt.NewTreeWithOptions(hashes, mt.WithRFC6962())
@@ -294,7 +290,7 @@ func Large_file_maker(w http.ResponseWriter, r *http.Request) {
 	*/
 
 	var header shared.Header = shared.Header{Version: version,
-		Total_chunks:   (index + 1),
+		Total_chunks:   (index), // removing the plus 1 for now, legacy bad code possibly
 		Straggler_size: lingering,
 		Merkleproofs:   string(wrap_tree),
 	}
@@ -351,8 +347,6 @@ func Large_file_maker(w http.ResponseWriter, r *http.Request) {
 		File transferred sucessfuly	`)
 
 }
-
-
 
 // Cleans up file in case the rename never comes to be
 func remove_bad_file(is_good *bool, tmp_name string) {
