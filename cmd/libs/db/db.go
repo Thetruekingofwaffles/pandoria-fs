@@ -17,6 +17,7 @@ type file struct {
 
 // returns all the values needed to make FUSEFILES
 // First String is filename, Second is CID, last is inode
+// Will eventually add time
 func (f file) BuildFilesystem() (string, string, uint) {
 
 	return f.Filename, f.CID, f.ID

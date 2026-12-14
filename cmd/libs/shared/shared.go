@@ -73,3 +73,41 @@ func WriteFile(path string, data []byte, perm os.FileMode) error {
 
 	return nil
 }
+
+// Renames a file in a directory and makes the directory
+// if it doesn't exist
+// Apparently in go it doesn't automatically do this you manually have to.
+func Rename(path string, rename string) error {
+	dir := filepath.Dir(rename)
+	f_err := os.MkdirAll(dir, 0744) // CHANGE ME
+
+	if f_err != nil {
+		return errors.New("Failed to create directories:\n" + f_err.Error())
+	}
+
+	f_err = os.Rename(path, rename)
+	if f_err != nil {
+		return errors.New("Failed to Rename File\n" + f_err.Error())
+	}
+
+	return nil
+}
+
+// Creates a file in a directory and makes the directory
+// if it doesn't exist
+// Apparently in go it doesn't automatically do this you manually have to.
+func Create(path string) (*os.File, error) {
+	dir := filepath.Dir(path)
+	f_err := os.MkdirAll(dir, 0744) // CHANGE ME
+
+	if f_err != nil {
+		return nil, errors.New("Failed to create directories:\n" + f_err.Error())
+	}
+
+	file, f_err := os.Create(path)
+	if f_err != nil {
+		return nil, errors.New("Failed to Create File\n" + f_err.Error())
+	}
+
+	return file, f_err
+}

@@ -9,7 +9,8 @@ import (
 	"context"
 	b64 "encoding/base64"
 	"encoding/binary"
-	"encoding/json"
+
+	//"encoding/json"
 	"fmt"
 
 	"github.com/Thetruekingofwaffles/pandoria-fs/cmd/libs/db"
@@ -81,10 +82,9 @@ func (payload *payload) UnmarshalBinary(data []byte) error {
 	var buf []byte = make([]byte, 43)
 	b64.RawURLEncoding.Encode(data, buf)
 	payload.Hash = [43]byte(buf)
-	
-	 return nil
-}
 
+	return nil
+}
 
 // Should be impossible to fail
 // If it fails be concerned
@@ -207,72 +207,70 @@ func make_payload(index *uint64, load [mib]byte) payload {
 // needs heavy refactory
 // Need to add the tags in here too maybe
 func Large_file_maker(w http.ResponseWriter, r *http.Request) {
-	mt.RegisterContent(payload{})
-	var error error
+	//mt.RegisterContent(payload{})
+
+	var err error
 	var tag1 string
 	var tag2 string
 	var tag3 string
-	var nfirst_read = false
+	//var nfirst_read = false
 	var db_filename string
 
-	file := os.NewFile(1, ("./.pandoria/tmp/"+string(rand.Int31()))+".pandoria")
+	file, c_err := shared.Create("./.pandoria/tmp/" + strconv.Itoa(int(rand.Int31())) + ".pandoria")
+	if c_err != nil {
+		http_err_gen(w, c_err)
+		return
+	}
 	good_file := false
-	defer remove_bad_file(good_file, file.Name())
+	defer remove_bad_file(&good_file, file.Name())
 	zipp := zip.NewWriter(file)
 	compress := zstd.ZipCompressor(zstd.WithWindowSize(1<<20), zstd.WithEncoderCRC(false))
 	zipp.RegisterCompressor(zstd.ZipMethodWinZip, compress)
 
 	r.Body = http.MaxBytesReader(w, r.Body, 8<<30)
-	reader, error := r.MultipartReader()
+	reader, err := r.MultipartReader()
 
-	if error != nil {
-		http_err_gen(w, error)
+	if err != nil {
+		http_err_gen(w, err)
 		return
 	}
 	var index uint64
+	var r_err error
 	var lingering uint64
-	buf := make([]byte, 0, 1<<20) // added 0 and a capacity so you the length actualy correlates to lingering
+	buf := make([]byte, 1<<20) // added 0 and a capacity so you the length actualy correlates to lingering
 	hashes := []mt.Content{}
+
 	for {
-		chunk_me, error := reader.NextPart()
-		if error != nil {
-			if error == io.EOF { // if the buffer isn't completely full then you tell it where to stop early basically I think, may have fixed a bug
+		chunk_me, chunk_error := reader.NextPart()
+		if chunk_error != nil {
+			if chunk_error == io.EOF { // if the buffer isn't completely full then you tell it where to stop early basically I think, may have fixed a bug
 				if len(buf) != 1<<20 {
 					lingering = uint64(len(buf))
 				}
 				break
 			} else {
-				http_err_gen(w, error)
+				http_err_gen(w, errors.New("Error reading file\n"+r_err.Error()))
 				return
 			}
 		}
 
-		switch {
-		case chunk_me.FormName() == "tag1":
-			tag1 = chunk_me.FileName()
-		case chunk_me.FormName() == "tag2":
-			tag2 = chunk_me.FileName()
-		case chunk_me.FormName() == "tag3":
-			tag3 = chunk_me.FileName()
-		case chunk_me.FormName() == "file":
-			if nfirst_read == false {
-				nfirst_read = true
-				db_filename = chunk_me.FileName()
-			}
-			chunk_me.Read(buf)
-			zip_me := make_payload(&index, [mib]byte(buf[0:mib]))
-			error = zip_me.ToZip(zipp)
+		db_filename = chunk_me.FileName()
 
-			if error != nil {
-				http_err_gen(w, error)
+		lingeringg, errr := chunk_me.Read(buf)
+		if lingeringg != 0 {
+			lingering = uint64(lingeringg)
+			r_err = errr
+
+			zip_me := make_payload(&index, [mib]byte(buf[:]))
+			err = zip_me.ToZip(zipp)
+
+			if err != nil {
+				http_err_gen(w, err)
 				return
 			}
-			hashes = append(hashes, zip_me)
 
+			hashes = append(hashes, zip_me)
 			index++
-		default:
-			http_err_gen(w, errors.New("Wasn't a file or a tag, you gave me shitty input"))
-			return
 		}
 
 	}
@@ -285,11 +283,15 @@ func Large_file_maker(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	wrap_tree, error := json.Marshal(tree)
-	if error != nil {
-		http_err_gen(w, errors.New("Failed to encode tree\n"+error.Error()))
-		return
-	}
+	//wrap_tree, error := json.Marshal(tree)
+	wrap_tree := tree.String()
+
+	/*
+		if error != nil {
+			http_err_gen(w, errors.New("Failed to encode tree\n"+error.Error()))
+			return
+		}
+	*/
 
 	var header shared.Header = shared.Header{Version: version,
 		Total_chunks:   (index + 1),
@@ -297,15 +299,15 @@ func Large_file_maker(w http.ResponseWriter, r *http.Request) {
 		Merkleproofs:   string(wrap_tree),
 	}
 
-	jsonn, error := header.JSONFY()
+	jsonn, jerror := header.JSONFY()
 
-	if error != nil {
-		http_err_gen(w, errors.New("Failed to write header file"))
+	if jerror != nil {
+		http_err_gen(w, errors.New("Failed to write header file\n"+jerror.Error()))
 		return
 	}
 
 	header_zip, error := zipp.CreateHeader(&zip.FileHeader{
-		Name:   "header",
+		Name:   "header.json",
 		Method: zip.Store,
 	})
 
@@ -319,12 +321,17 @@ func Large_file_maker(w http.ResponseWriter, r *http.Request) {
 		http_err_gen(w, error)
 		return
 	}
+	z_err := zipp.Close()
+	if z_err != nil {
+		http_err_gen(w, errors.New("Failed to write central directory\n"+z_err.Error()))
+		return
+	}
 
 	blake_hash := blake3.Sum256(jsonn)
 
 	final := "./.pandoria/files/" + b64.RawURLEncoding.EncodeToString(blake_hash[:]) + ".Pandoria"
 	// labels it as a standard PandoriaFile > 1 MiB
-	error = os.Rename(file.Name(), final)
+	error = shared.Rename(file.Name(), final)
 	// or just error the result is the same atp but for security do the other
 	if error != nil {
 		http_err_gen(w, error)
@@ -345,9 +352,11 @@ func Large_file_maker(w http.ResponseWriter, r *http.Request) {
 
 }
 
+
+
 // Cleans up file in case the rename never comes to be
-func remove_bad_file(is_good bool, tmp_name string) {
-	if is_good != true {
+func remove_bad_file(is_good *bool, tmp_name string) {
+	if *is_good != true {
 		os.Remove(tmp_name)
 	}
 

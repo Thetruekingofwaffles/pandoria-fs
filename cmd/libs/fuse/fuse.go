@@ -67,7 +67,10 @@ func (fr *FileRoot) AddFile(ctx context.Context, file_path string, filename stri
 
 		}
 
-		header_b, _ := file_index["header"].Open()
+		header_b, h_err := file_index["header.json"].Open()
+		if h_err != nil {
+			return errors.New("Failed to read header?")
+		}
 		defer header_b.Close()
 
 		// ignore errors because chunking does validation internally
@@ -173,6 +176,7 @@ type sPandoriaFile struct {
 	Path string
 	// I'd consider adding a mutex but idk how to integrate it with 
 	// Open method
+	
 }
 
 func (pf *sPandoriaFile) Open(ctx context.Context, flags uint32) (fs.FileHandle, uint32, syscall.Errno) {
@@ -184,7 +188,7 @@ func (pf *sPandoriaFile) Open(ctx context.Context, flags uint32) (fs.FileHandle,
 	return handle, 0, 0
 
 }
-
+// Metadata and useful stuff for filesystem
 func (r *sPandoriaFile) Getattr(ctx context.Context, fh fs.FileHandle, out *fuse.AttrOut) syscall.Errno {
 	file_info, err := os.Lstat(r.Path)
 	if err != nil{
@@ -197,7 +201,10 @@ func (r *sPandoriaFile) Getattr(ctx context.Context, fh fs.FileHandle, out *fuse
 	return 0
 	
 }
-
+// Eventually you'll need to redesign this
+// Make a smaller struct possibly that encapsulates the map and the destructor perhaps with a way to call it and then you return a reference to this object until release
+// Key issue is what if multiple people are reading? Maybe use a sync waitgroup so the relase doesn't trigger until it's at one
+// May be able to introduce bhavior so every instance just removes from it until the last is truly at one then it's deleted.
 type PandoriaFile struct {
 	fs.Inode
 	Destructor *zip.ReadCloser // exists for cleaning up in deletion
@@ -210,9 +217,10 @@ type PandoriaFile struct {
 }
 
 // Will continue to add attributes to make the FUSE system metadata better
+// Maybe modify the header file somewhat too or leverage the DB more.
 func (r *PandoriaFile) Getattr(ctx context.Context, fh fs.FileHandle, out *fuse.AttrOut) syscall.Errno {
 	out.Mode = 0555 // 0755
-	out.Size = r.Size
+	//out.Size = r.Size
 	return 0
 	
 }

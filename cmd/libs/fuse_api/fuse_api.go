@@ -37,7 +37,7 @@ func Fuse_server(ctx context.Context, stop context.CancelFunc) {
 	}
 
 	go Unmount_Fuse(ctx, server, stop) // Unmounts when ready
-	exec.Command("notify-send", "-u", "normal", "Pandoria", "Pandoria Mount activated presumably?")
+	exec.Command("notify-send", "-u", "normal", "Pandoria", "Pandoria Mount activated presumably?").Run()
 	server.Wait() // You'll get the rest of it working another time, you'll just manually force unmount on reboots
 	
 	//<-ctx.Done()
@@ -49,12 +49,23 @@ func Fuse_server(ctx context.Context, stop context.CancelFunc) {
 
 func Unmount_Fuse(ctx context.Context, server *vf3.Server, stop context.CancelFunc) {
 	<- ctx.Done()
-	server.Unmount()
-	defer stop()
+	exec.Command("notify-send", "-u", "normal", "Pandoria", "Dismounting . . .").Run()
+	server.Shutdown(ctx)
+	err := server.Unmount()
+	if err != nil {
+		panic("Failed to unmount server but was shutting down anyway")
+	}
+	stop()
+	os.Exit(0)
 }
 
 // Adds a File to FileRoot, makes it available to Filesystem
 func AddF(ctx context.Context, file_path string, filename string, inodeN uint64) error {
 	err := Root_node.AddFile(ctx, file_path, filename, inodeN)
+	if err == nil {
+		exec.Command("notify-send", "-u", "normal", "Pandoria", "File Uploaded Successfully").Run()
+	} else {
+		exec.Command("notify-send", "-u", "normal", "Pandoria", "Failed to Upload File").Run()
+	}
 	return err
 }

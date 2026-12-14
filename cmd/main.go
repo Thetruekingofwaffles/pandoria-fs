@@ -23,6 +23,10 @@ import (
 	fuse "github.com/Thetruekingofwaffles/pandoria-fs/cmd/libs/fuse_api"
 )
 
+const bind_port = "127.0.0.1" // Bind sort
+// Port 42064 Would be interesting
+
+
 // You're going to run a FUSE mount, Peer to Peer Client, and a a webserver that replies to Signal interrupts and requests
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM) 
@@ -43,7 +47,7 @@ func main() {
 	mux.HandleFunc("/settings", handleSettings)
 	
 	fmt.Println("Server listening to 8080")
-	http.ListenAndServe("127.0.0.1:8080", mux) // blocking
+	http.ListenAndServe(bind_port + ":8080", mux) // blocking
 	
 	
 
