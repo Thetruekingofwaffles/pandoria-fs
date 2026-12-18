@@ -23,8 +23,17 @@ type Header struct {
 	Straggler_size uint64 //`toml:"last_chunk" comment:"I tell the parser where the last chunk is don't edit me"`
 
 	//base 64 encoded byte array of the tree
-	Merkleproofs string //`toml:"merkle_proofs" comment:"I make sure no one diddled your chunks, don't touch me plz :("`
+	Merkleproofs MerkleProofs //`toml:"merkle_proofs" comment:"I make sure no one diddled your chunks, don't touch me plz :("`
 }
+
+
+// Both are Base 64 encoded, consider making helper functions to just automate the retrival of the original hashes and such
+type MerkleProofs struct {
+	RootHash string
+	B64_Hashes []string
+}
+
+
 
 // Says size of the actual file encapsulated
 func (h *Header) Size() (uint64, uint64) {

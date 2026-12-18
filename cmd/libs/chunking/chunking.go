@@ -63,7 +63,7 @@ type payload struct {
 	// The index meant to be sortable
 	Index uint64 //The index, meant to be sortable
 
-	// Hashes the bytes below, generated at the same time
+	// mt_builder the bytes below, generated at the same time
 	// Should always be 32bits encoded to 43 raw url base64 characters
 	// 8 - 50
 	Hash [hash_length]byte //always should have a length of 43?
@@ -109,26 +109,26 @@ func (dpayload payload) Equals(other mt.Content) (bool, error) {
 func (p *payload) ToZip(zipp *zip.Writer) error {
 	name := strconv.Itoa(int(p.Index))
 
-	return_buffer := make([]byte, 1048626)
+	return_buffer := make([]byte, 0, 1048626)
 	filled := bytes.NewBuffer(return_buffer)
 
-	error := binary.Write(filled, binary.LittleEndian, p)
-	if error != nil {
-		return error
+	err := binary.Write(filled, binary.LittleEndian, p)
+	if err != nil {
+		return err
 	}
 
-	w, error := zipp.CreateHeader(&zip.FileHeader{
+	w, err := zipp.CreateHeader(&zip.FileHeader{
 		Name:   name, // Find me, only using one character rn but you can change to CHUNK_num later
 		Method: zstd.ZipMethodWinZip,
 	})
 
-	if error != nil {
-		return error
+	if err != nil {
+		return err
 	}
-	_, error = w.Write(return_buffer)
+	_, err = w.Write(filled.Bytes())
 
-	if error != nil {
-		return error
+	if err != nil {
+		return err
 	}
 
 	return nil
@@ -231,16 +231,29 @@ func Large_file_maker(w http.ResponseWriter, r *http.Request) {
 	//var r_err error
 	var lingering uint64
 	buf := make([]byte, 1<<20) // added 0 and a capacity so you the length actualy correlates to lingering
-	hashes := []mt.Content{}
+	mt_builder := []mt.Content{}
+	hashes := []string{}
 
+	
 	r.Body = http.MaxBytesReader(w, r.Body, 8<<30)
 	defer r.Body.Close()
-	
+
 	parameters := r.URL.Query()
 	tag1 = parameters.Get("tag1")
+	if len(tag1) > 10 {
+		tag1 = ""
+	}
+
 	tag2 = parameters.Get("tag2")
+	if len(tag2) > 10 {
+		tag2 = ""
+	}
+
 	tag3 = parameters.Get("tag3")
-	
+	if len(tag3) > 10 {
+		tag3 = ""
+	}
+
 	db_filename = parameters.Get("filename")
 	if db_filename == "" {
 		http_err_gen(w, errors.New("There is no filename"))
@@ -249,15 +262,21 @@ func Large_file_maker(w http.ResponseWriter, r *http.Request) {
 
 	// add a flag to determine if the chunks should be compressed or not via filename, make seperate zipping algorithm too
 
-	
 	for {
-		n, err := io.ReadFull(r.Body, buf)
+		n, err := io.ReadFull(r.Body, buf[:])
 
 		if n > 0 {
 			bytes := [mib]byte(buf[:])
 			var payload payload = make_payload(&index, bytes)
 			payload.ToZip(zipp)
-			hashes = append(hashes, payload)
+			mt_builder = append(mt_builder, payload)
+
+			encoded_hash := b64.RawURLEncoding.EncodeToString(payload.Hash[:])
+			hashes = append(hashes, encoded_hash)
+			//fmt.Println(blake3.Sum256(buf))
+			//fmt.Println(blake3.Sum256(bytes[:]))
+			
+			index++ //might move this above too
 		}
 
 		if err == io.EOF || err == io.ErrUnexpectedEOF {
@@ -267,11 +286,13 @@ func Large_file_maker(w http.ResponseWriter, r *http.Request) {
 			http_err_gen(w, errors.New("Failed to zip chunk\n"+err.Error()))
 			return
 		}
+		fmt.
+			Println(index)
+		
 
-		index++
 	}
 
-	tree, error := mt.NewTreeWithOptions(hashes, mt.WithRFC6962())
+	tree, error := mt.NewTreeWithOptions(mt_builder, mt.WithRFC6962())
 	//mroot := tree.MerkleRoot()
 
 	if error != nil {
@@ -280,19 +301,15 @@ func Large_file_maker(w http.ResponseWriter, r *http.Request) {
 	}
 
 	//wrap_tree, error := json.Marshal(tree)
-	wrap_tree := tree.String()
+	root_hash := b64.RawURLEncoding.EncodeToString(tree.MerkleRoot())
 
-	/*
-		if error != nil {
-			http_err_gen(w, errors.New("Failed to encode tree\n"+error.Error()))
-			return
-		}
-	*/
-
-	var header shared.Header = shared.Header{Version: version,
+	var header shared.Header = shared.Header{Version: "Orignal-Blake3",
 		Total_chunks:   (index), // removing the plus 1 for now, legacy bad code possibly
 		Straggler_size: lingering,
-		Merkleproofs:   string(wrap_tree),
+		Merkleproofs:   shared.MerkleProofs{
+			RootHash: root_hash,
+			B64_Hashes: hashes,
+		},
 	}
 
 	jsonn, jerror := header.JSONFY()

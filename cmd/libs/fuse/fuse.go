@@ -220,7 +220,7 @@ type PandoriaFile struct {
 // Maybe modify the header file somewhat too or leverage the DB more.
 func (r *PandoriaFile) Getattr(ctx context.Context, fh fs.FileHandle, out *fuse.AttrOut) syscall.Errno {
 	out.Mode = 0555 // 0755
-	//out.Size = r.Size
+	out.Size = r.Size
 	return 0
 	
 }
@@ -232,7 +232,7 @@ func (pf *PandoriaFile) Open(ctx context.Context, flags uint32) (fs.FileHandle, 
 }
 
 func (pf *PandoriaFile) Read(ctx context.Context, dest []byte, off int64) (fuse.ReadResult, syscall.Errno) {
-	//pf.Mutex.RLocker()
+	pf.Mutex.RLocker()
 
 	var reader_err error
 	full_payload := make([]byte, 1048632)
@@ -246,7 +246,7 @@ func (pf *PandoriaFile) Read(ctx context.Context, dest []byte, off int64) (fuse.
 
 	start_chunk := off / (1 << 20)
 	start_spot := (off % (1 << 20)) + 51
-	last_chunk := pf.Size - ((pf.Chunks - 1) * 1 << 20)
+	last_chunk := pf.Size - ((pf.Chunks  - 1 ) * 1 << 20) // if it doesn't work just re add it in again, you tweaked the algorithm
 
 	const end int = 1048627
 	var start bool = true
