@@ -81,11 +81,13 @@ func (fr *FileRoot) AddFile(ctx context.Context, file_path string, filename stri
 			return errors.New("Failed to get the header File size")
 		}
 
+		z_file.Close()
 		node := fr.NewPersistentInode(ctx, &PandoriaFile{
-			Destructor: z_file,
-			File:       file_index,
-			Size:       size,
-			Chunks:     chunks,
+			Container: ZipContainer{
+				Path: file_path,
+			},
+			Size:   size,
+			Chunks: chunks,
 		}, fs.StableAttr{
 			Mode: syscall.S_IFREG | 0555,
 			Ino:  1 + inodeN, // set to 2 if it indexes at 0
@@ -119,11 +121,11 @@ func (r *FileRoot) Getattr(ctx context.Context, fh fs.FileHandle, out *fuse.Attr
 
 /*
 func (fr *FileRoot) Locker() {
-	fr.Mutex.RLock()
+	fr.Mutex.Lock()
 }
 
 func (fr *FileRoot) UnLocker() {
-	fr.Mutex.RUnlock()
+	fr.Mutex.UnLock()
 }
 */
 
@@ -140,11 +142,11 @@ func (fr *FileRoot) Delete(filename string) (uint64, error) {
 	db_key := PandoriaFile.StableAttr().Ino - 1
 
 	PandoriaFile.Mutex.Lock()
-	err := PandoriaFile.Destructor.Close()
+	/*  err := PandoriaFile.Destructor.Close()
 	if err != nil {
 		return 0, errors.New("Failed to close the underyling zip FIle, and I don't know why")
 	}
-
+	*/
 	fr.RmChild(filename)
 	PandoriaFile.Mutex.Unlock() // Might fail because value doesn't exist
 	return db_key, nil
@@ -208,23 +210,64 @@ func (r *sPandoriaFile) Getattr(ctx context.Context, fh fs.FileHandle, out *fuse
 type PandoriaFile struct {
 	fs.Inode
 
-	Refs       uint            // How many people have this struct open
-	Opened     bool            // Says if the Destructor pointer is nil or not
-	Destructor *zip.ReadCloser // exists for cleaning up in deletion
-	Mutex      sync.RWMutex
-	File       map[string]*zip.File
+	Refs      uint         // How many people have this struct open
+	Opened    bool         // Says if the Destructor pointer is nil or not
+	Container ZipContainer // exists for cleaning up in deletion
+	Mutex     sync.Mutex
 
-	//Filename string
+	// Filename string
 	Size   uint64
 	Chunks uint64
 	// Could port lingering but fuck that not rn
 }
 
-// Will be used for handling the underlying
-type Zipcontainer struct {
+func (pf *PandoriaFile) Closer() {
+	pf.Mutex.Lock()
+	if pf.Refs > 0 && pf.Opened == true {
+		pf.Refs--
+		if pf.Refs == 0 {
+			pf.Opened = false
+			pf.Container.Close()
+		}
+	}
+	pf.Mutex.Unlock()
+}
+
+// Will be used for handling the underlying ZipFile
+// Should have nil fields until opened and Nil again when closed
+type ZipContainer struct {
 	Path       string          // The path that is going to open the file
 	Destructor *zip.ReadCloser // Will regularly be nil to avoid holding file descriptors
 	File       map[string]*zip.File
+}
+
+// Opens a genuinely unopened ZipContainer, run it when both the references are 0 and the opened state is zero
+// They should always correlate it's redundancy
+func (zc *ZipContainer) OpenFile() error {
+	z_file, err := zip.OpenReader(zc.Path)
+	z_file.RegisterDecompressor(zstd.ZipMethodWinZip, zstd.ZipDecompressor())
+	if err != nil {
+		return errors.New("Failed to open the Zip file")
+	}
+
+	var file_index map[string]*zip.File = make(map[string]*zip.File)
+	for _, chunk := range z_file.File {
+		_, err := chunk.Open() // just verify if they open so u don't check on reads
+		if err != nil {
+			return errors.New("Failed to open a Zip chunk")
+		}
+		file_index[chunk.FileHeader.Name] = chunk
+
+	}
+	zc.Destructor = z_file
+	zc.File = file_index
+	return nil
+}
+
+// When the container isn't being by anyone it's file descriptor is gone
+// When closed the map is pointing to garbage data, DO NOT USE IT
+func (zc *ZipContainer) Close() {
+	zc.Destructor.Close()
 }
 
 // Will continue to add attributes to make the FUSE system metadata better
@@ -239,17 +282,27 @@ func (r *PandoriaFile) Getattr(ctx context.Context, fh fs.FileHandle, out *fuse.
 // will need more development if Users host large ammount of files
 // prepare for using
 func (pf *PandoriaFile) Open(ctx context.Context, flags uint32) (fs.FileHandle, uint32, syscall.Errno) {
+
+
+	if pf.Refs == 0 && pf.Opened == false {
+		pf.Container.OpenFile()
+		pf.Refs++
+		pf.Opened = true
+	} else if pf.Refs > 0 && pf.Opened == true {
+		pf.Refs++
+	}
+
 	return nil, fuse.FOPEN_KEEP_CACHE, 0
 }
 
 func (pf *PandoriaFile) Read(ctx context.Context, dest []byte, off int64) (fuse.ReadResult, syscall.Errno) {
-	pf.Mutex.RLocker()
+
 
 	var reader_err error
 	full_payload := make([]byte, 1048632)
 
 	if off >= int64(pf.Size) {
-		pf.Mutex.RUnlock()
+
 		return fuse.ReadResultData(nil), 0
 
 	}
@@ -257,7 +310,7 @@ func (pf *PandoriaFile) Read(ctx context.Context, dest []byte, off int64) (fuse.
 
 	start_chunk := off / (1 << 20)
 	start_spot := (off % (1 << 20)) + 51
-	last_chunk := pf.Size - ((pf.Chunks - 1) * 1 << 20) // if it doesn't work just re add it in again, you tweaked the algorithm
+	last_chunk := pf.Size - ((pf.Chunks /*  - 1 */) * 1 << 20) // if it doesn't work just re add it in again, you tweaked the algorithm
 
 	const end int = 1048627
 	var start bool = true
@@ -266,18 +319,18 @@ func (pf *PandoriaFile) Read(ctx context.Context, dest []byte, off int64) (fuse.
 
 		sc := strconv.Itoa(int(start_chunk))
 
-		bytes := pf.File[string(sc)]
+		bytes := pf.Container.File[string(sc)]
 		read_me, err := bytes.Open()
 
 		if err != nil {
-			pf.Mutex.RUnlock()
+
 			return fuse.ReadResultData(nil), 0
 		}
 
 		_, err = read_me.Read(full_payload)
 
 		if err != nil {
-			pf.Mutex.RUnlock()
+
 			return fuse.ReadResultData(nil), 0
 		}
 
@@ -308,18 +361,35 @@ func (pf *PandoriaFile) Read(ctx context.Context, dest []byte, off int64) (fuse.
 			start_chunk += 1
 		case reader_err == io.EOF && start_chunk != int64(pf.Chunks):
 			read_me.Close()
-			pf.Mutex.RUnlock()
+
 			return fuse.ReadResultData(dest[:written]), 0
 		case reader_err == nil:
 			read_me.Close()
-			pf.Mutex.RUnlock()
+
 			return fuse.ReadResultData(dest[:written]), 0
 		default:
 			read_me.Close()
-			pf.Mutex.RUnlock()
+
 			return fuse.ReadResultData(nil), syscall.EIO
 
 		}
 
 	}
+}
+
+func (pf *PandoriaFile) Release(ctx context.Context, f fs.FileHandle) syscall.Errno {
+	
+	if pf.Refs > 0 && pf.Opened == true {
+		pf.Mutex.Lock()
+		pf.Refs --
+		if pf.Refs == 0 {
+			pf.Opened = false
+			pf.Container.Close()
+			pf.Container.File = make(map[string]*zip.File, 0) // It's empty now presumably frees up pointers
+		}
+		pf.Mutex.Unlock()
+	}
+
+
+	return 0
 }
