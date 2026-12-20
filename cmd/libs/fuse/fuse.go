@@ -1,4 +1,5 @@
 package fuse
+
 // low level API
 
 import (
@@ -10,23 +11,22 @@ import (
 	b "bytes"
 	"context"
 	"errors"
-	
+
 	"io"
-	
+
 	"os"
-	
+
 	"strconv"
 	"strings"
 	"sync"
 	"syscall"
 
-	"github.com/Thetruekingofwaffles/pandoria-fs/cmd/libs/shared"
 	"github.com/Thetruekingofwaffles/pandoria-fs/cmd/libs/db"
+	"github.com/Thetruekingofwaffles/pandoria-fs/cmd/libs/shared"
 	"github.com/hanwen/go-fuse/v3/fs"
 	"github.com/hanwen/go-fuse/v3/fuse"
 	"github.com/klauspost/compress/zstd"
 )
-
 
 var _ = (fs.NodeGetattrer)((*FileRoot)(nil))
 var _ = (fs.NodeOnAdder)((*FileRoot)(nil))
@@ -113,7 +113,7 @@ func (fr *FileRoot) OnAdd(ctx context.Context) {
 
 func (r *FileRoot) Getattr(ctx context.Context, fh fs.FileHandle, out *fuse.AttrOut) syscall.Errno {
 	out.Mode = 0555 // 0755
-	
+
 	return 0
 }
 
@@ -131,7 +131,7 @@ func (fr *FileRoot) UnLocker() {
 // Returns Primary Key so Database can delete
 func (fr *FileRoot) Delete(filename string) (uint64, error) {
 	file := fr.EmbeddedInode().GetChild(filename)
-	
+
 	if file == nil {
 		return 0, errors.New("Failed to find File")
 	}
@@ -169,14 +169,12 @@ func (fr *FileRoot) Rename(filename string, new_name string) (uint64, error) {
 
 // Make a loopback file for Pandoriafiles <= 1MiB
 
-
-
 type sPandoriaFile struct {
 	fs.Inode
 	Path string
-	// I'd consider adding a mutex but idk how to integrate it with 
+	// I'd consider adding a mutex but idk how to integrate it with
 	// Open method
-	
+
 }
 
 func (pf *sPandoriaFile) Open(ctx context.Context, flags uint32) (fs.FileHandle, uint32, syscall.Errno) {
@@ -188,32 +186,45 @@ func (pf *sPandoriaFile) Open(ctx context.Context, flags uint32) (fs.FileHandle,
 	return handle, 0, 0
 
 }
+
 // Metadata and useful stuff for filesystem
 func (r *sPandoriaFile) Getattr(ctx context.Context, fh fs.FileHandle, out *fuse.AttrOut) syscall.Errno {
 	file_info, err := os.Lstat(r.Path)
-	if err != nil{
+	if err != nil {
 		out.Mode = 0555
 		return 0
 	}
-	
+
 	out.Mode = 0555 // 0755
 	out.Size = uint64(file_info.Size())
 	return 0
-	
+
 }
+
 // Eventually you'll need to redesign this
 // Make a smaller struct possibly that encapsulates the map and the destructor perhaps with a way to call it and then you return a reference to this object until release
 // Key issue is what if multiple people are reading? Maybe use a sync waitgroup so the relase doesn't trigger until it's at one
 // May be able to introduce bhavior so every instance just removes from it until the last is truly at one then it's deleted.
 type PandoriaFile struct {
 	fs.Inode
+
+	Refs       uint            // How many people have this struct open
+	Opened     bool            // Says if the Destructor pointer is nil or not
 	Destructor *zip.ReadCloser // exists for cleaning up in deletion
 	Mutex      sync.RWMutex
 	File       map[string]*zip.File
+
 	//Filename string
 	Size   uint64
 	Chunks uint64
 	// Could port lingering but fuck that not rn
+}
+
+// Will be used for handling the underlying
+type Zipcontainer struct {
+	Path       string          // The path that is going to open the file
+	Destructor *zip.ReadCloser // Will regularly be nil to avoid holding file descriptors
+	File       map[string]*zip.File
 }
 
 // Will continue to add attributes to make the FUSE system metadata better
@@ -222,7 +233,7 @@ func (r *PandoriaFile) Getattr(ctx context.Context, fh fs.FileHandle, out *fuse.
 	out.Mode = 0555 // 0755
 	out.Size = r.Size
 	return 0
-	
+
 }
 
 // will need more development if Users host large ammount of files
@@ -246,7 +257,7 @@ func (pf *PandoriaFile) Read(ctx context.Context, dest []byte, off int64) (fuse.
 
 	start_chunk := off / (1 << 20)
 	start_spot := (off % (1 << 20)) + 51
-	last_chunk := pf.Size - ((pf.Chunks  - 1 ) * 1 << 20) // if it doesn't work just re add it in again, you tweaked the algorithm
+	last_chunk := pf.Size - ((pf.Chunks - 1) * 1 << 20) // if it doesn't work just re add it in again, you tweaked the algorithm
 
 	const end int = 1048627
 	var start bool = true
@@ -259,14 +270,14 @@ func (pf *PandoriaFile) Read(ctx context.Context, dest []byte, off int64) (fuse.
 		read_me, err := bytes.Open()
 
 		if err != nil {
-			//pf.Mutex.RUnlock()
+			pf.Mutex.RUnlock()
 			return fuse.ReadResultData(nil), 0
 		}
 
 		_, err = read_me.Read(full_payload)
 
 		if err != nil {
-			//pf.Mutex.RUnlock()
+			pf.Mutex.RUnlock()
 			return fuse.ReadResultData(nil), 0
 		}
 
@@ -297,27 +308,18 @@ func (pf *PandoriaFile) Read(ctx context.Context, dest []byte, off int64) (fuse.
 			start_chunk += 1
 		case reader_err == io.EOF && start_chunk != int64(pf.Chunks):
 			read_me.Close()
-			//pf.Mutex.RUnlock()
+			pf.Mutex.RUnlock()
 			return fuse.ReadResultData(dest[:written]), 0
 		case reader_err == nil:
 			read_me.Close()
-			//pf.Mutex.RUnlock()
+			pf.Mutex.RUnlock()
 			return fuse.ReadResultData(dest[:written]), 0
 		default:
 			read_me.Close()
-			//pf.Mutex.RUnlock()
+			pf.Mutex.RUnlock()
 			return fuse.ReadResultData(nil), syscall.EIO
 
 		}
 
 	}
 }
-
-
-
-
-
-
-
-
-
