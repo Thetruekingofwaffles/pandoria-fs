@@ -283,7 +283,8 @@ func (r *PandoriaFile) Getattr(ctx context.Context, fh fs.FileHandle, out *fuse.
 // prepare for using
 func (pf *PandoriaFile) Open(ctx context.Context, flags uint32) (fs.FileHandle, uint32, syscall.Errno) {
 
-
+	pf.Mutex.Lock()
+	defer pf.Mutex.Unlock()
 	if pf.Refs == 0 && pf.Opened == false {
 		pf.Container.OpenFile()
 		pf.Refs++
@@ -292,11 +293,10 @@ func (pf *PandoriaFile) Open(ctx context.Context, flags uint32) (fs.FileHandle, 
 		pf.Refs++
 	}
 
-	return nil, fuse.FOPEN_KEEP_CACHE, 0
+	return pf, fuse.FOPEN_KEEP_CACHE, 0
 }
 
 func (pf *PandoriaFile) Read(ctx context.Context, dest []byte, off int64) (fuse.ReadResult, syscall.Errno) {
-
 
 	var reader_err error
 	full_payload := make([]byte, 1048632)
@@ -310,7 +310,7 @@ func (pf *PandoriaFile) Read(ctx context.Context, dest []byte, off int64) (fuse.
 
 	start_chunk := off / (1 << 20)
 	start_spot := (off % (1 << 20)) + 51
-	last_chunk := pf.Size - ((pf.Chunks /*  - 1 */) * 1 << 20) // if it doesn't work just re add it in again, you tweaked the algorithm
+	last_chunk := pf.Size - ((pf.Chunks - 1) * 1 << 20) // if it doesn't work just re add it in again, you tweaked the algorithm
 
 	const end int = 1048627
 	var start bool = true
@@ -319,7 +319,7 @@ func (pf *PandoriaFile) Read(ctx context.Context, dest []byte, off int64) (fuse.
 
 		sc := strconv.Itoa(int(start_chunk))
 
-		bytes := pf.Container.File[string(sc)]
+		bytes := pf.Container.File[sc]
 		read_me, err := bytes.Open()
 
 		if err != nil {
@@ -327,7 +327,9 @@ func (pf *PandoriaFile) Read(ctx context.Context, dest []byte, off int64) (fuse.
 			return fuse.ReadResultData(nil), 0
 		}
 
-		_, err = read_me.Read(full_payload)
+
+		// Fix this
+		_, err = io.ReadFull(read_me, full_payload)
 
 		if err != nil {
 
@@ -378,18 +380,18 @@ func (pf *PandoriaFile) Read(ctx context.Context, dest []byte, off int64) (fuse.
 }
 
 func (pf *PandoriaFile) Release(ctx context.Context, f fs.FileHandle) syscall.Errno {
-	
+	pf.Mutex.Lock()
+	defer pf.Mutex.Unlock()
 	if pf.Refs > 0 && pf.Opened == true {
-		pf.Mutex.Lock()
-		pf.Refs --
+
+		pf.Refs--
 		if pf.Refs == 0 {
 			pf.Opened = false
 			pf.Container.Close()
 			pf.Container.File = make(map[string]*zip.File, 0) // It's empty now presumably frees up pointers
 		}
-		pf.Mutex.Unlock()
-	}
 
+	}
 
 	return 0
 }
