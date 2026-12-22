@@ -327,20 +327,23 @@ func (pf *PandoriaFile) Read(ctx context.Context, dest []byte, off int64) (fuse.
 			return fuse.ReadResultData(nil), 0
 		}
 
-
 		// Fix this
 		_, err = io.ReadFull(read_me, full_payload)
 
 		if err != nil {
+			if err == io.EOF || err == io.ErrUnexpectedEOF {
 
-			return fuse.ReadResultData(nil), 0
+			} else {
+				return fuse.ReadResultData(nil), 0
+			}
+
 		}
 
 		if start == true {
 			chunk := full_payload[start_spot:end]
 			start = false
 			reader := b.NewReader(chunk)
-			just_written, r_err := io.ReadFull(reader, dest)
+			just_written, r_err := io.ReadFull(reader, dest[written:])
 			reader_err = r_err
 			written += just_written
 		} else if start_chunk == int64(pf.Chunks) {
