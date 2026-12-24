@@ -3,8 +3,10 @@ package main
 // Incorperate git the scope has increased, clean up dead code
 import (
 	//"fmt"
+	"errors"
 	"os"
 	"os/signal"
+
 	//"sync"
 	"syscall"
 
@@ -19,37 +21,75 @@ import (
 
 	"github.com/Thetruekingofwaffles/pandoria-fs/cmd/libs/chunking"
 
-	//"github.com/Thetruekingofwaffles/pandoria-fs/cmd/libs/db"
+	"github.com/Thetruekingofwaffles/pandoria-fs/cmd/libs/db"
 	fuse "github.com/Thetruekingofwaffles/pandoria-fs/cmd/libs/fuse_api"
 )
 
 const bind_port = "127.0.0.1" // Bind sort
-// Port 42064 Would be interesting
-
+// Port 42069 Would be interesting
 
 // You're going to run a FUSE mount, Peer to Peer Client, and a a webserver that replies to Signal interrupts and requests
 func main() {
-	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM) 
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	//wait := sync.WaitGroup{}
-	
+
 	// will likely pass this into a Peer to Peer engine too for stopping
-	
+
 	os.RemoveAll("./.pandoria/tmp/") // clear temp directory on restart
 
 	go fuse.Fuse_server(ctx, stop) // never returns is blcoking
-	
+
 	mux := http.NewServeMux()
 	mux.HandleFunc("/", handleRoot)
 	mux.HandleFunc("/pandoria", handlePandoria)
-	mux.HandleFunc("POST /pandoria/small", chunking.Baby_payload)
-	mux.HandleFunc("POST /pandoria/large", chunking.Large_file_maker)
-
+	mux.HandleFunc("PUT /pandoria/small", chunking.Baby_payload)
+	mux.HandleFunc("PUT /pandoria/large", chunking.Large_file_maker)
+	mux.HandleFunc("PATCH /pandoria", handleDelete)
 	mux.HandleFunc("/settings", handleSettings)
-	
+
 	fmt.Println("Server listening to 8080")
-	http.ListenAndServe(bind_port + ":8080", mux) // blocking
+	http.ListenAndServe(bind_port+":8080", mux) // blocking
+
+}
+
+func handleDelete(w http.ResponseWriter, r *http.Request) {
+	var kill_me string
+	kill_me = r.URL.Query().Get("kill")
+
+	if kill_me == "" {
+		http_err_gen(w, errors.New("No sacrifice provided"))
+		return
+	}
+
+	db.Delete()
+
 	
-	
+}
+
+// Renames the name of the File in Fuse and in the share link
+func handleRename(w http.ResponseWriter, r *http.Request) {
+	var og_name string
+	var new_name string
+
+	og_name = r.URL.Query().Get("og")
+	new_name = r.URL.Query().Get("new")
+	if og_name == "" || new_name == "" {
+		http_err_gen(w, errors.New("Was missing either the original CID/Filename or a replacement Filename"))
+		return
+	}
+
+	err := db.Rename_File(og_name, new_name)
+
+	if err != nil {
+		http_err_gen(w, err)
+		return
+	}
+
+	err = fuse.RenameF(context.Background(), og_name, new_name)
+	if err != nil {
+		http_err_gen(w, errors.New("The DB rename worked but not the Fuse one?"))
+		return
+	}
 
 }
 
@@ -131,4 +171,13 @@ func handleSettings(w http.ResponseWriter, r *http.Request) {
 	I don't exist yet and that's ok :)
 	When the scope increases to need me for i2p and libp2p related stuff I'll be here, handeling both separetly
 		`)
+}
+
+// Copied it from chunking for convenience
+func http_err_gen(w http.ResponseWriter, error error) {
+	http.Error(
+		w,
+		error.Error(),
+		http.StatusBadRequest,
+	)
 }

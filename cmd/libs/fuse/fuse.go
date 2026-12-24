@@ -21,6 +21,8 @@ import (
 	"sync"
 	"syscall"
 
+	//"math"
+
 	"github.com/Thetruekingofwaffles/pandoria-fs/cmd/libs/db"
 	"github.com/Thetruekingofwaffles/pandoria-fs/cmd/libs/shared"
 	"github.com/hanwen/go-fuse/v3/fs"
@@ -153,7 +155,7 @@ func (fr *FileRoot) Delete(filename string) (uint64, error) {
 }
 
 // Add functionality for loopback MiB files too
-func (fr *FileRoot) Rename(filename string, new_name string) (uint64, error) {
+func (fr *FileRoot) Rename(ctx context.Context, filename string, new_name string) (uint64, error) {
 	file := fr.EmbeddedInode().GetChild(filename)
 
 	if file == nil {
@@ -203,10 +205,8 @@ func (r *sPandoriaFile) Getattr(ctx context.Context, fh fs.FileHandle, out *fuse
 
 }
 
-// Eventually you'll need to redesign this
-// Make a smaller struct possibly that encapsulates the map and the destructor perhaps with a way to call it and then you return a reference to this object until release
-// Key issue is what if multiple people are reading? Maybe use a sync waitgroup so the relase doesn't trigger until it's at one
-// May be able to introduce bhavior so every instance just removes from it until the last is truly at one then it's deleted.
+// REDESIGN EFFECTIVE
+// Multiple instances of the File can be opened and managed at once, the dereferencing is triggered when it's last open instance is closed
 type PandoriaFile struct {
 	fs.Inode
 
@@ -303,11 +303,12 @@ func (pf *PandoriaFile) Read(ctx context.Context, dest []byte, off int64) (fuse.
 
 	if off >= int64(pf.Size) {
 
-		return fuse.ReadResultData(nil), 0
+		return fuse.ReadResultData(nil), syscall.EIO
 
 	}
 	//len := len(dest)
 
+	// might want to clamp stuff, if you do uncomment the math library
 	start_chunk := off / (1 << 20)
 	start_spot := (off % (1 << 20)) + 51
 	last_chunk := pf.Size - ((pf.Chunks - 1) * 1 << 20) // if it doesn't work just re add it in again, you tweaked the algorithm
@@ -323,8 +324,8 @@ func (pf *PandoriaFile) Read(ctx context.Context, dest []byte, off int64) (fuse.
 		read_me, err := bytes.Open()
 
 		if err != nil {
-
-			return fuse.ReadResultData(nil), 0
+			read_me.Close()
+			return fuse.ReadResultData(nil), syscall.EIO
 		}
 
 		// Fix this
@@ -334,7 +335,8 @@ func (pf *PandoriaFile) Read(ctx context.Context, dest []byte, off int64) (fuse.
 			if err == io.EOF || err == io.ErrUnexpectedEOF {
 
 			} else {
-				return fuse.ReadResultData(nil), 0
+				read_me.Close()
+				return fuse.ReadResultData(nil), syscall.EIO
 			}
 
 		}

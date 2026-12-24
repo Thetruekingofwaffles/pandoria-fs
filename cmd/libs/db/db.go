@@ -2,7 +2,7 @@ package db
 
 import (
 	"github.com/glebarez/sqlite"
-
+	"errors"
 	"gorm.io/gorm"
 )
 
@@ -47,7 +47,10 @@ func DB_init() *gorm.DB {
 	return db
 }
 
-func Create_file(CID string, filename string, tag1 string, tag2 string, tag3 string) file {
+
+// Returns err in case the file has a duplicate field and ID so the whole object won't be passed back
+// Doesn't panic on errors anymore but more advanced handlig 
+func Create_file(CID string, filename string, tag1 string, tag2 string, tag3 string) (uint, error) {
 
 	File := file{
 		CID:      CID,
@@ -57,9 +60,10 @@ func Create_file(CID string, filename string, tag1 string, tag2 string, tag3 str
 		Tag3:     tag3,
 	}
 	if res := db.Create(&File); res.Error != nil {
-		panic(res.Error)
+		return 0, errors.New("Duplicate?")
 	}
-	return File
+
+	return File.ID, nil
 }
 
 // Queries all files in a method that allows the FUSE Mount to initialize
@@ -72,3 +76,20 @@ func Get_Files() []file {
 	return files
 
 }
+
+func Rename_File(og_name string, new_name string) error {
+	result := db.Where(&file{CID: og_name}).Or(&file{Filename: og_name}).Update("Filename", og_name)
+	if result.Error != nil {
+		return errors.New("Either the CID/Original Filename doesn't exist, or there was a conflict with two files being named the same.")
+	}
+
+	// Code for handling updating the FUSE Mount
+
+	
+	return nil
+}
+
+func Delete() {
+	
+}
+

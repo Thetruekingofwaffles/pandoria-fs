@@ -69,3 +69,9 @@ func AddF(ctx context.Context, file_path string, filename string, inodeN uint64)
 	}
 	return err
 }
+
+
+func RenameF(ctx context.Context, old string, new string) error {
+	_, err := Root_node.Rename(ctx, old, new)
+	return err
+}

@@ -173,6 +173,11 @@ func Baby_payload(w http.ResponseWriter, r *http.Request) {
 
 	filename := b64.RawURLEncoding.EncodeToString(blake_256_hash[:])
 	filename = "./.pandoria/files/" + filename + ".sPandoria" //+ filepath.Ext(sql_filename)
+
+	// prevent it from being added twice
+	// 
+	
+	
 	ferr := shared.WriteFile(filename, buf, 0644)
 
 	if ferr != nil {
@@ -180,14 +185,16 @@ func Baby_payload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	id := db.Create_file(filename, db_filename, tag_validator(tag1), tag_validator(tag2), tag_validator(tag3))
-	fuse_err := fuse.AddF(context.Background(), filename, db_filename, uint64(id.ID))
-
-	if fuse_err != nil {
-		http_err_gen(w, errors.New("Fuse failed somewhere"))
-		return
+	id, db_err := db.Create_file(filename, db_filename, tag_validator(tag1), tag_validator(tag2), tag_validator(tag3))
+	if db_err == nil {
+		fuse_err := fuse.AddF(context.Background(), filename, db_filename, uint64(id))
+	
+		if fuse_err != nil {
+			http_err_gen(w, errors.New("Fuse failed somewhere"))
+			return
+		}	
 	}
-
+	
 	fmt.Fprintf(w, `
 		File transferred sucessfuly	`)
 }
@@ -286,10 +293,13 @@ func Large_file_maker(w http.ResponseWriter, r *http.Request) {
 			http_err_gen(w, errors.New("Failed to zip chunk\n"+err.Error()))
 			return
 		}
-		fmt.
-			Println(index)
+		// fmt.Println(index)
 		
 
+	}
+
+	if index <= 1 {
+		http_err_gen(w, errors.New("File is less than or equal to 1 MiB, use small chunker instead"))
 	}
 
 	tree, error := mt.NewTreeWithOptions(mt_builder, mt.WithRFC6962())
@@ -351,17 +361,23 @@ func Large_file_maker(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	id := db.Create_file(final, db_filename, tag_validator(tag1), tag_validator(tag2), tag_validator(tag3))
-	fuse_err := fuse.AddF(context.Background(), final, db_filename, uint64(id.ID))
+	id, db_err := db.Create_file(final, db_filename, tag_validator(tag1), tag_validator(tag2), tag_validator(tag3))
 
-	if fuse_err != nil {
-		http_err_gen(w, errors.New("Fuse failed somewhere"))
-		return
+	if db_err == nil {
+		fuse_err := fuse.AddF(context.Background(), final, db_filename, uint64(id))
+	
+		if fuse_err != nil {
+			http_err_gen(w, errors.New("Fuse failed somewhere"))
+			return
+		}
+	
+		good_file = true
+		
 	}
 
-	good_file = true
 	fmt.Fprintf(w, `
-		File transferred sucessfuly	`)
+		File transferred sucessfuly	`)	
+	
 
 }
 
