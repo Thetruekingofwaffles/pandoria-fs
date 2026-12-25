@@ -1,10 +1,11 @@
 package shared
 
-import(
+import (
 	"encoding/json/v2"
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 )
 
 const mib uint32 = 1048576
@@ -26,14 +27,11 @@ type Header struct {
 	Merkleproofs MerkleProofs //`toml:"merkle_proofs" comment:"I make sure no one diddled your chunks, don't touch me plz :("`
 }
 
-
 // Both are Base 64 encoded, consider making helper functions to just automate the retrival of the original hashes and such
 type MerkleProofs struct {
-	RootHash string
+	RootHash   string
 	B64_Hashes []string
 }
-
-
 
 // Says size of the actual file encapsulated
 func (h *Header) Size() (uint64, uint64) {
@@ -119,4 +117,54 @@ func Create(path string) (*os.File, error) {
 	}
 
 	return file, f_err
+}
+
+// It's a lil magical, it takes invalid input and makes it valid
+// Wish enums were here
+// If Favorited it can be permanetly added
+// Didn't feel like doing loops, got Lazy and did recursion
+func Filename_validator(validate_me string, favorite bool) string {
+	var return_me string
+
+	if len(validate_me) >= 252 /* + 1 */ {
+		if len(validate_me) <= 254 /* + 1 */ && strings.HasPrefix(validate_me, ".!") {
+
+		} else {
+			return ""
+		}
+	}
+
+	if favorite == false {
+		again, state := strings.CutPrefix(validate_me, ".!")
+		if state == true {
+			again = Filename_validator(again, false)
+		}
+		return_me = again
+
+	} else {
+		if strings.HasPrefix(validate_me, "!.") == false {
+			return_me = "!." + validate_me
+		}
+	}
+	return hidden_file_killer(return_me)
+}
+
+// Will make sure file isn't hidden, includes recursion too
+func hidden_file_killer(die string) string {
+	again, state := strings.CutPrefix(die, ".")
+
+	if state == true {
+		again = hidden_file_killer(again)
+	}
+
+	return again
+
+}
+
+
+// May make a function for hiding files tho it needs to be on the http endpoint first 
+// If you decide against it, increase the limit by uncommenting the code, it's easier to increase than decrease
+// Architecture wise
+func hidey(){
+	
 }

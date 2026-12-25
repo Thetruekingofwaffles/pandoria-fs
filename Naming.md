@@ -20,8 +20,20 @@ I believe we should stick to **Pascal_Snake_Case** for filenames because it avoi
 Technically whenever you send a file to the network it'll be stored locally as the filename, however the filename associated with a file is just a pointer, it can change to anything and won't effect the hash, however the filename you have assigned will be baked into the url's in your catalogue if you decide to share them
 
 
+## TAGGING
+**I IMPLORE YOU TO TAG APPROPRIATELY**
 
+For the benefit of categorization and possible routing efficency in the future, every piece of content you add you have the option to add 3 10 character tags.
 
+I believe the structuring will go like this.
+
+Tag 1: Broad category (video/book/game/audio) that can encapsulate a lot of things.
+Tag 2: Specific subcategory (anime/movie/music/rom/toon) that is a narrow subsection of the broad category
+Tag 3: Narrow category (fantasy/action/mg) Specific narrow cattegory of whatever subcatagory you picked.
+
+I believe acronyms for efficency would be great too so instead of "Magical Girl" we could abbreviate it to "MG" or "mag-g", science fiction always abbreviated to "sci-fi". It should be quick to parse and space efficent while keeping context so I imagine maybe some form of identifying the descendant categories only after the og Broad category to prevent there from being conflict.
+
+Also, syntatically I like everything lowercase, it'd be really annoying to have a bunch of tags that didn't correlate
 
 
 

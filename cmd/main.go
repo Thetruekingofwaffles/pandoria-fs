@@ -44,14 +44,16 @@ func main() {
 	mux.HandleFunc("/pandoria", handlePandoria)
 	mux.HandleFunc("PUT /pandoria/small", chunking.Baby_payload)
 	mux.HandleFunc("PUT /pandoria/large", chunking.Large_file_maker)
-	mux.HandleFunc("PATCH /pandoria", handleDelete)
+	mux.HandleFunc("PATCH /pandoria", handleRename)
+	mux.HandleFunc("DELETE /pandoria", handleDelete)
 	mux.HandleFunc("/settings", handleSettings)
 
 	fmt.Println("Server listening to 8080")
-	http.ListenAndServe(bind_port+":8080", mux) // blocking
+	http.ListenAndServe(bind_port+":42069", mux) // blocking
 
 }
 
+// Only deletes based on filename not based on CID
 func handleDelete(w http.ResponseWriter, r *http.Request) {
 	var kill_me string
 	kill_me = r.URL.Query().Get("kill")
@@ -61,9 +63,23 @@ func handleDelete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	db.Delete()
+	// Reverse is easier
+	key, ferr := fuse.DeleteF(context.Background(), kill_me)
 
-	
+	if ferr != nil {
+		http_err_gen(w, errors.New("Failed to Delete the File in Fuse, make sure you have the FUSE filename exactly right"))
+		return
+	}
+
+	db_err := db.Delete(uint(key))
+
+	if db_err != nil {
+		http_err_gen(w, db_err)
+		return
+	}
+
+	// finish me
+
 }
 
 // Renames the name of the File in Fuse and in the share link

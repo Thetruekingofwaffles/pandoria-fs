@@ -185,6 +185,8 @@ func Baby_payload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	db_filename = shared.Filename_validator(db_filename, true)
+	
 	id, db_err := db.Create_file(filename, db_filename, tag_validator(tag1), tag_validator(tag2), tag_validator(tag3))
 	if db_err == nil {
 		fuse_err := fuse.AddF(context.Background(), filename, db_filename, uint64(id))
@@ -361,6 +363,8 @@ func Large_file_maker(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	db_filename = shared.Filename_validator(db_filename, true)
+	
 	id, db_err := db.Create_file(final, db_filename, tag_validator(tag1), tag_validator(tag2), tag_validator(tag3))
 
 	if db_err == nil {

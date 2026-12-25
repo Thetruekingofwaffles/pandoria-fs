@@ -89,7 +89,11 @@ func Rename_File(og_name string, new_name string) error {
 	return nil
 }
 
-func Delete() {
-	
+func Delete(kill_me uint) error {
+	err := db.Delete(&file{}, kill_me)
+	if err != nil {
+		return errors.New("Failed to delete the file for some reason?")
+	}
+	return nil
 }
 

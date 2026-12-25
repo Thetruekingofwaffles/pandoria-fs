@@ -1,41 +1,31 @@
 
-# Pandoria-Chunker
+# Pandoria-Filesystem (Pandoria-fs)
 
-## Goals of the Pandoria Chunker
-At the time of development, my main goals are as listed
-1. Chunk a file into 1Mib files except in regard to the final block which will be a remainder
-2. Develop the tests for future development, to test it against edge cases and ensure maximum stability
-3. Zip and compress the chunks in a container (I'm opting for Zip at the moment) that can be Read by a FUSE Mount.
-4.  Read it by a Fuse Mount
+## What is the Pandoria Filesystem?
+The Pandoria Filesystem is a gateway to the Pandoria Archive, a tool meant for sharing files in a no-trust decentralized way that prevents one party from being the choke point on content. It's purpose is to facilitate the free spread of information while being resistant to censorship whether it be physically or ideologically. 
+
+In it's most distilled form it is a Content addressed overlay network on top of I2P that maps CID's to Blobs. Ultimately besides the data embeded in the file nothing is set in stone (not even the filename), but because of it's content addressed nature every CID should be unique to each file (Blake3 is still a secure algorithm as of 2026).
 
 
-## Future goals of the Pandoria Chunker
-### 1. Make the Chunker more Hash Agnostic
- I hope in the future that the chunker might be a little more agnostic to blake3 specifically. I chose it as my prototype and default hash but since I'm integrating with libp2p anyway I'm not opposed to making an interface and letting other hashes or multihashes being used instead possibly in the future so long as certain rules are maintained.
+## Why Does the Pandoria Filesystem exist?
 
-### 2. Add more compression/container options to the Chunker
-I'd love to add more compression and container options to the Chunker especially since the hash of what is in it is just the filename, data, and the Merkletree files for verifying the files send over the Pandoria network so I'd love to develop more container and compression options because realistically anything sent over the network will be sent uncompressed anyway so it's all being stored for the local user.
+### It propagates content
+The Pandoria Filesystem exists to propagate content to others in a decentralized way that is hard to censor, simply by accessing content you automatically cache it, which makes censorship much harder because unlike a client server connection, killing the original host doesn't necessarily stop the flow of vital information.
 
-However this will take extra development but if any other developers would like to contribute I'd love to collaborate in the future.
+### It allows people to host content anonymously 
+No one, not even the original host, is publicly identified by IP address, making it much harder for ISP's to Correlate who's sharing content, or for it to be directly traced to you. 
 
-### 3. Extend the algorithm beyond 8GB
-I believe I may have been hasty especially given the large size of 8GB, but I thought it was a good size for older Game ROM's and 1080p quality movies so standard quality of things to be shared over the network before stuff got excessively heavy, however if the network evolves to the point where there are enough users and demand for the 8GB limit to be removed I'd love to potentially make an algorithm that chunks those files too for the I2P network.
+### It maintains continuity 
+There isn't any risk of downloading a file that looks identical but is internally different, the CID will always be the layer of truth. If a host goes down and you still need to access content, the CID will always be consistent. 
 
-### 4. Establish a naming convention
-I think it'd be advantageous 
+This means if content is removed from the network if anyone with the original file chooses to reupload it, it will return with it's original address. The Pandoria chunking algorithm is deterministic
 
-## Non goals of the Pandoria Chunker
-### 1. Changing the Chunking algorithm to make it variable or dynamic
-A key thing I want to make my chunking Algorithm do is always chunk files in a consistent 1Mib chunks. This is to make it simple for anyone to return a file to the network and for it to assume it's identity as before.
+## What are it's weaknesses (as of this moment)
+Because the Pandoria Archive will be in it's infancy, it won't be the fastest for large files. It is capped at 8GiB as of this moment because 8GiB is the largest a file should ever be at this early infancy of the network and it is still practically infeasible.
 
-Something I am open to is possibly removing filename from the Pandoria files I generate because that makes the original name of the File part of the Hash, but I also like the idea of having very deliberately labeled files so that Pandoria Files are self describing.
+**The Pandoria Archive is primarilly going to be best suited for text files, PDF's, and image files at this stage, because they are lightweight and won't be too bottlenecked by the I2P network.**
 
-However the consistency of the network is a feature that I'm not willing to compromise long term in a breaking change, every file can consistently be broken into segments and the same file will always break into the same number of fragments. That's a key reason why I limited the network to 8GB. I'm open to expanding in the future but I personally would consider a chunker that expanded past 8GB with it's own custom algorithm to be breaking my protocol at the moment.
-
-### 2. Contain Network Metadata (or excessive file metadata)
-I don't want it to contain too much arbitrary metadata in itself because that becomes a very mutable and fluid data that can change and make various hashes inconsistent. I think it should contain the data needed for verification and use of the file and that's it, the file encapsulated can contain metadata or be described by other programs, but the actual container should just contain the filename at most and then Merkleproofs, sizes, and lingering bytes.
-
-
+This is subject to change in the future potentially as the I2P network and Pandoria evolves (I personally hope to reach sound and audio eventually maybe even multi gigabyte files one day), but it's not feasible at the current moment. However, despite these limitations given the current wave of censorship that has flooded the internet recently with many long time archives being attacked, I believe this is a potential starting point for something more.
 
 
 

@@ -1,15 +1,19 @@
 package fuseAPI
 
 //holds higher level fuse functions seperate from the low level package
-// 
+//
 import (
-	"github.com/Thetruekingofwaffles/pandoria-fs/cmd/libs/fuse"
-	"os/exec"
 	"flag"
 	"log"
 	"os"
+	"os/exec"
+
+	
+	"github.com/Thetruekingofwaffles/pandoria-fs/cmd/libs/fuse"
+
 	//"fmt"
 	"context"
+
 	fs "github.com/hanwen/go-fuse/v3/fs"
 	vf3 "github.com/hanwen/go-fuse/v3/fuse"
 )
@@ -74,4 +78,9 @@ func AddF(ctx context.Context, file_path string, filename string, inodeN uint64)
 func RenameF(ctx context.Context, old string, new string) error {
 	_, err := Root_node.Rename(ctx, old, new)
 	return err
+}
+
+func DeleteF(ctx context.Context, filename string) (uint64, error){
+	primary_key, err := Root_node.Delete(filename)
+	return primary_key, err
 }
